@@ -5,12 +5,17 @@ import {
   calculateSpeedPoints,
   DeviceChannelMessage,
   DevicePlayer,
+  DEVICES_ROOM_CODE_KEY,
+  getRoomInTopic,
+  getRoomStateTopic,
   LiveDeviceSession,
   LiveQuestionPayload,
   openDevicesChannel,
   saveDeviceSession,
 } from '../utils/devicesChannel';
+import { createSimpleMqttClient, SimpleMqttClient } from '../utils/mqttLight';
 import { shuffleArray, shuffleOptionsWithCorrect } from '../utils/shuffle';
+import { safeGetStorage, safeSetStorage } from '../utils/storage';
 import { ConfettiBurst, playTone } from './SoundConfetti';
 
 interface DevicesCompetitionProps {
@@ -31,7 +36,14 @@ function makeRoomCode(): string {
 }
 
 export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentRecords }) => {
-  const [roomCode] = useState<string>(() => makeRoomCode());
+  const [roomCode, setRoomCode] = useState<string>(() => {
+    const saved = safeGetStorage(DEVICES_ROOM_CODE_KEY);
+    if (saved && /^\d{4}$/.test(saved)) return saved;
+    const code = makeRoomCode();
+    safeSetStorage(DEVICES_ROOM_CODE_KEY, code);
+    return code;
+  });
+
   const [phase, setPhase] = useState<'lobby' | 'question' | 'reveal' | 'podium'>('lobby');
   const [durationSec, setDurationSec] = useState<10 | 15 | 20 | 30>(15);
   const [questionCount, setQuestionCount] = useState<number>(8);
@@ -43,46 +55,19 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
   const [soundOn, setSoundOn] = useState(true);
   const [confetti, setConfetti] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [mqttOnline, setMqttOnline] = useState(false);
 
   const [newPlayerName, setNewPlayerName] = useState('');
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
   const [editPlayerName, setEditPlayerName] = useState('');
 
-  const [players, setPlayers] = useState<DevicePlayer[]>([
-    {
-      id: 'dev-1',
-      name: 'جهاز ١ (أحمد)',
-      score: 0,
-      correctCount: 0,
-      totalResponseMs: 0,
-      lastPoints: null,
-      lastStatus: 'waiting',
-      lastChoiceIndex: null,
-    },
-    {
-      id: 'dev-2',
-      name: 'جهاز ٢ (سعد)',
-      score: 0,
-      correctCount: 0,
-      totalResponseMs: 0,
-      lastPoints: null,
-      lastStatus: 'waiting',
-      lastChoiceIndex: null,
-    },
-    {
-      id: 'dev-3',
-      name: 'جهاز ٣ (عمر)',
-      score: 0,
-      correctCount: 0,
-      totalResponseMs: 0,
-      lastPoints: null,
-      lastStatus: 'waiting',
-      lastChoiceIndex: null,
-    },
-  ]);
+  // No default dummy names: starts empty until real devices/students join
+  const [players, setPlayers] = useState<DevicePlayer[]>([]);
 
   const channelRef = useRef<BroadcastChannel | null>(null);
+  const mqttRef = useRef<SimpleMqttClient | null>(null);
   const advanceLockRef = useRef(false);
+  const latestSessionRef = useRef<LiveDeviceSession | null>(null);
 
   const currentQuestionPayload: LiveQuestionPayload | null =
     phase === 'question' || phase === 'reveal'
@@ -99,7 +84,21 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
         }
       : null;
 
-  // Broadcast live session state to any joined student tabs
+  const publishSession = useCallback((session: LiveDeviceSession) => {
+    latestSessionRef.current = session;
+    saveDeviceSession(session);
+    channelRef.current?.postMessage({
+      type: 'SYNC_STATE',
+      session,
+    } satisfies DeviceChannelMessage);
+    mqttRef.current?.publish(
+      getRoomStateTopic(session.roomCode),
+      JSON.stringify({ type: 'SYNC_STATE', session } satisfies DeviceChannelMessage),
+      true
+    );
+  }, []);
+
+  // Broadcast live session state to any joined student tabs or remote devices
   useEffect(() => {
     const session: LiveDeviceSession = {
       roomCode,
@@ -109,12 +108,8 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
       players,
       updatedAt: Date.now(),
     };
-    saveDeviceSession(session);
-    channelRef.current?.postMessage({
-      type: 'SYNC_STATE',
-      session,
-    } satisfies DeviceChannelMessage);
-  }, [roomCode, phase, durationSec, players, qIdx, questionStartedAt, questions]);
+    publishSession(session);
+  }, [roomCode, phase, durationSec, players, qIdx, questionStartedAt, questions, publishSession]);
 
   const submitAnswerForPlayer = useCallback(
     (playerId: string, choiceIndex: number, submittedAt = Date.now()) => {
@@ -149,17 +144,15 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
     [phase, questions, qIdx, questionStartedAt, durationSec, soundOn]
   );
 
-  // Listen to BroadcastChannel for remote student tabs
-  useEffect(() => {
-    const ch = openDevicesChannel();
-    channelRef.current = ch;
-    if (!ch) return;
-
-    const onMsg = (ev: MessageEvent<DeviceChannelMessage>) => {
-      const msg = ev.data;
+  const handleIncomingMessage = useCallback(
+    (msg: DeviceChannelMessage) => {
       if (!msg || msg.type === 'SYNC_STATE' || msg.roomCode !== roomCode) return;
 
-      if (msg.type === 'JOIN_PLAYER') {
+      if (msg.type === 'REQUEST_SYNC') {
+        if (latestSessionRef.current) {
+          publishSession({ ...latestSessionRef.current, updatedAt: Date.now() });
+        }
+      } else if (msg.type === 'JOIN_PLAYER') {
         setPlayers((prev) => {
           if (prev.some((p) => p.id === msg.playerId)) return prev;
           playTone('click', soundOn);
@@ -182,15 +175,51 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
           submitAnswerForPlayer(msg.playerId, msg.choiceIndex, msg.submittedAt);
         }
       }
-    };
+    },
+    [roomCode, qIdx, soundOn, submitAnswerForPlayer, publishSession]
+  );
 
-    ch.addEventListener('message', onMsg);
-    return () => {
-      ch.removeEventListener('message', onMsg);
-      ch.close();
-      channelRef.current = null;
+  const incomingHandlerRef = useRef(handleIncomingMessage);
+  incomingHandlerRef.current = handleIncomingMessage;
+
+  // Connect BroadcastChannel + MQTT over WebSocket for cross-device sync
+  useEffect(() => {
+    const ch = openDevicesChannel();
+    channelRef.current = ch;
+    const onBcMsg = (ev: MessageEvent<DeviceChannelMessage>) => {
+      incomingHandlerRef.current(ev.data);
     };
-  }, [roomCode, qIdx, soundOn, submitAnswerForPlayer]);
+    ch?.addEventListener('message', onBcMsg);
+
+    const mqtt = createSimpleMqttClient();
+    mqttRef.current = mqtt;
+    mqtt.onStatus((ok) => setMqttOnline(ok));
+    mqtt.subscribe(getRoomInTopic(roomCode));
+    mqtt.onMessage((_topic, payload) => {
+      try {
+        const parsed = JSON.parse(payload) as DeviceChannelMessage;
+        incomingHandlerRef.current(parsed);
+      } catch {
+        // ignore malformed packets
+      }
+    });
+
+    if (latestSessionRef.current) {
+      mqtt.publish(
+        getRoomStateTopic(roomCode),
+        JSON.stringify({ type: 'SYNC_STATE', session: latestSessionRef.current }),
+        true
+      );
+    }
+
+    return () => {
+      ch?.removeEventListener('message', onBcMsg);
+      ch?.close();
+      channelRef.current = null;
+      mqtt.close();
+      mqttRef.current = null;
+    };
+  }, [roomCode]);
 
   // Move to reveal phase (mark waiting players as timeout/wrong)
   const triggerReveal = useCallback(
@@ -284,6 +313,15 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
 
     return () => clearInterval(t);
   }, [phase, qIdx, questions.length, durationSec, soundOn]);
+
+  const regenerateRoomCode = () => {
+    const nextCode = makeRoomCode();
+    safeSetStorage(DEVICES_ROOM_CODE_KEY, nextCode);
+    setRoomCode(nextCode);
+    setPlayers([]);
+    setPhase('lobby');
+    playTone('click', soundOn);
+  };
 
   const startCompetition = () => {
     if (players.length === 0) return;
@@ -380,8 +418,23 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
       {/* Top Controls Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-turq-200 bg-turq-50/80 p-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-xl bg-white px-3 py-1.5 text-sm font-black text-turq-900 shadow-sm">
-            📱 رمز المسابقة للأجهزة: <span className="text-brand-orange">{roomCode}</span>
+          <span className="rounded-xl bg-white px-4 py-1.5 text-base font-black text-turq-900 shadow-sm">
+            📱 رمز الغرفة: <span className="text-xl tracking-widest text-brand-orange">{roomCode}</span>
+          </span>
+          <button
+            type="button"
+            onClick={regenerateRoomCode}
+            className="rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-sm hover:bg-slate-100"
+            title="توليد رمز غرفة جديد"
+          >
+            🔄 رمز جديد
+          </button>
+          <span
+            className={`rounded-xl px-3 py-1.5 text-xs font-black ${
+              mqttOnline ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+            }`}
+          >
+            {mqttOnline ? '🟢 بث الأجهزة متصل' : '🟡 جاري ربط البث...'}
           </span>
           {phase !== 'lobby' && (
             <button
@@ -449,7 +502,9 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
                     <option value={5}>٥ أسئلة</option>
                     <option value={8}>٨ أسئلة</option>
                     <option value={12}>١٢ سؤالًا</option>
-                    <option value={COMPETITION_QUESTIONS.length}>كل الأسئلة ({COMPETITION_QUESTIONS.length})</option>
+                    <option value={COMPETITION_QUESTIONS.length}>
+                      كل الأسئلة ({COMPETITION_QUESTIONS.length})
+                    </option>
                   </select>
                 </label>
               </div>
@@ -458,7 +513,7 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-lg font-black text-turq-900">
-                  👥 الأجهزة / الطلاب ({players.length})
+                  👥 الأجهزة المنضمّة ({players.length})
                 </h3>
                 {studentRecords.length > 0 && (
                   <button
@@ -476,7 +531,7 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
                   type="text"
                   value={newPlayerName}
                   onChange={(e) => setNewPlayerName(e.target.value)}
-                  placeholder="أضف اسم طالب أو جهاز..."
+                  placeholder="إضافة طالب يدويًا (اختياري)..."
                   maxLength={28}
                   className="flex-1 rounded-xl border-2 border-slate-200 px-3 py-2 text-sm font-bold focus:border-turq-400 focus:outline-none"
                 />
@@ -488,18 +543,27 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
                 </button>
               </form>
 
-              <p className="text-xs font-bold text-slate-500">
-                💡 يمكن للطلاب أيضًا فتح نافذة أخرى والضغط على «📱 مسابقة الأجهزة» من الصفحة الرئيسية والانضمام برمز الغرفة <b>{roomCode}</b>.
-              </p>
+              <div className="rounded-2xl border border-turq-200 bg-turq-50 p-3 text-xs font-bold text-turq-900">
+                📲 للانضمام من أجهزة الطلاب: يفتح الطالب الموقع ويضغط على <b>«📱 مسابقة الأجهزة»</b> ثم يكتب اسمه ويدخل رمز الغرفة:{' '}
+                <span className="rounded bg-white px-2 py-0.5 text-sm font-black text-brand-orange">
+                  {roomCode}
+                </span>
+              </div>
             </div>
           </div>
 
-          {/* Registered Players List with Rename */}
+          {/* Registered Players List */}
           <div className="rounded-3xl border-2 border-slate-100 bg-white p-5 shadow-sm">
             {players.length === 0 ? (
-              <p className="py-6 text-center font-bold text-slate-500">
-                أضف طالبًا واحدًا على الأقل لبدء مسابقة الأجهزة!
-              </p>
+              <div className="py-8 text-center">
+                <p className="text-3xl">⏳</p>
+                <p className="mt-2 text-lg font-black text-turq-900">
+                  بانتظار انضمام الطلاب من أجهزتهم برمز الغرفة ({roomCode})...
+                </p>
+                <p className="mt-1 text-xs font-bold text-slate-500">
+                  سيظهر اسم كل طالب هنا تلقائيًا فور دخوله، أو يمكنك إضافة الأسماء يدويًا أعلاه.
+                </p>
+              </div>
             ) : (
               <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                 {players.map((p, i) => (
@@ -564,7 +628,7 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
                 type="button"
                 disabled={players.length === 0}
                 onClick={startCompetition}
-                className="touch-target rounded-2xl bg-gradient-to-l from-turq-500 to-brand-blue px-10 py-4 text-xl font-black text-white shadow-xl transition hover:scale-105 disabled:opacity-40"
+                className="touch-target rounded-2xl bg-gradient-to-l from-turq-500 to-brand-blue px-10 py-4 text-xl font-black text-white shadow-xl transition hover:scale-105 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 🚀 ابدأ مسابقة الأجهزة الآن!
               </button>
@@ -657,7 +721,7 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
             )}
           </div>
 
-          {/* Interactive Student Device Pads */}
+          {/* Live Player Status Cards */}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {players.map((p) => {
               const statusBadge =
@@ -687,7 +751,7 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
 
                   <p className="mt-1 text-xs font-black text-slate-600">{statusBadge}</p>
 
-                  {/* Touch buttons for multi-device / shared board play */}
+                  {/* Also supports quick tap on board if needed */}
                   <div className="mt-2.5 grid grid-cols-3 gap-1.5">
                     {questions[qIdx].options.map((_, idx) => {
                       const letter = idx === 0 ? 'أ' : idx === 1 ? 'ب' : 'ج';
@@ -698,7 +762,7 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
                           type="button"
                           disabled={phase !== 'question' || p.lastStatus !== 'waiting'}
                           onClick={() => submitAnswerForPlayer(p.id, idx)}
-                          className={`rounded-xl border-2 py-2.5 text-base font-black transition ${
+                          className={`rounded-xl border-2 py-2 text-sm font-black transition ${
                             pickedThis
                               ? p.lastStatus === 'correct'
                                 ? 'border-brand-green bg-emerald-500 text-white'
@@ -729,14 +793,14 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
               الترتيب حسب إجمالي نقاط السرعة والدقة في الإجابة!
             </p>
 
-            {/* 3-Step Olympic Podium: 2nd (right in RTL), 1st (center), 3rd (left in RTL) */}
+            {/* 3-Step Olympic Podium */}
             <div className="mx-auto mt-8 grid max-w-3xl grid-cols-3 items-end gap-3 sm:gap-5">
               {/* 2nd Place */}
               <div className="flex flex-col items-center">
                 {ranked[1] ? (
                   <>
                     <span className="text-3xl sm:text-4xl">🥈</span>
-                    <p className="mt-1 truncate max-w-full text-base font-black text-slate-800 sm:text-xl">
+                    <p className="mt-1 max-w-full truncate text-base font-black text-slate-800 sm:text-xl">
                       {ranked[1].name}
                     </p>
                     <p className="text-sm font-black text-sky-700">{ranked[1].score} نقطة</p>
@@ -757,7 +821,7 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
                 {ranked[0] && (
                   <>
                     <span className="animate-bounce text-4xl sm:text-5xl">👑</span>
-                    <p className="mt-1 truncate max-w-full text-lg font-black text-turq-900 sm:text-2xl">
+                    <p className="mt-1 max-w-full truncate text-lg font-black text-turq-900 sm:text-2xl">
                       {ranked[0].name}
                     </p>
                     <p className="text-base font-black text-amber-600 sm:text-lg">
@@ -778,7 +842,7 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
                 {ranked[2] ? (
                   <>
                     <span className="text-3xl sm:text-4xl">🥉</span>
-                    <p className="mt-1 truncate max-w-full text-base font-black text-slate-800 sm:text-xl">
+                    <p className="mt-1 max-w-full truncate text-base font-black text-slate-800 sm:text-xl">
                       {ranked[2].name}
                     </p>
                     <p className="text-sm font-black text-orange-700">{ranked[2].score} نقطة</p>

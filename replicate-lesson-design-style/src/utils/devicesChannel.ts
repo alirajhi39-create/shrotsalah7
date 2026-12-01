@@ -2,6 +2,7 @@ import { safeGetStorage, safeSetStorage } from './storage';
 
 export const DEVICES_CHANNEL_NAME = 'shrotsalsh2_devices_quiz_v1';
 export const DEVICES_SESSION_KEY = 'shrotsalsh2_devices_session_v1';
+export const DEVICES_ROOM_CODE_KEY = 'shrotsalsh2_devices_room_code_v1';
 
 export interface DevicePlayer {
   id: string;
@@ -37,6 +38,7 @@ export interface LiveDeviceSession {
 
 export type DeviceChannelMessage =
   | { type: 'SYNC_STATE'; session: LiveDeviceSession }
+  | { type: 'REQUEST_SYNC'; roomCode: string }
   | { type: 'JOIN_PLAYER'; roomCode: string; playerId: string; name: string }
   | {
       type: 'SUBMIT_ANSWER';
@@ -46,6 +48,30 @@ export type DeviceChannelMessage =
       choiceIndex: number;
       submittedAt: number;
     };
+
+export function normalizeDigits(input: string): string {
+  const arabicIndic = '٠١٢٣٤٥٦٧٨٩';
+  const extArabicIndic = '۰۱۲۳۴۵۶۷۸۹';
+  return input
+    .trim()
+    .split('')
+    .map((ch) => {
+      const aIdx = arabicIndic.indexOf(ch);
+      if (aIdx >= 0) return String(aIdx);
+      const pIdx = extArabicIndic.indexOf(ch);
+      if (pIdx >= 0) return String(pIdx);
+      return ch;
+    })
+    .join('');
+}
+
+export function getRoomStateTopic(roomCode: string): string {
+  return `shrotsalsh2/v1/room/${roomCode}/state`;
+}
+
+export function getRoomInTopic(roomCode: string): string {
+  return `shrotsalsh2/v1/room/${roomCode}/in`;
+}
 
 export function calculateSpeedPoints(elapsedMs: number, durationSec: number, isCorrect: boolean): number {
   if (!isCorrect) return 0;
@@ -74,7 +100,7 @@ export function openDevicesChannel(): BroadcastChannel | null {
       return new BroadcastChannel(DEVICES_CHANNEL_NAME);
     }
   } catch {
-    // Fallback to storage events only
+    // Fallback to MQTT / storage
   }
   return null;
 }

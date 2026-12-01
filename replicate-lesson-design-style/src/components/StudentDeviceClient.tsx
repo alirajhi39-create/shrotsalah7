@@ -1,10 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   DeviceChannelMessage,
+  getRoomInTopic,
+  getRoomStateTopic,
   LiveDeviceSession,
   loadDeviceSession,
+  normalizeDigits,
   openDevicesChannel,
 } from '../utils/devicesChannel';
+import { createSimpleMqttClient, SimpleMqttClient } from '../utils/mqttLight';
 import { playTone } from './SoundConfetti';
 
 interface StudentDeviceClientProps {
@@ -16,46 +20,81 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
   const [roomCode, setRoomCode] = useState(() => loadDeviceSession()?.roomCode || '');
   const [playerId] = useState(() => `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
   const [joined, setJoined] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const [session, setSession] = useState<LiveDeviceSession | null>(() => loadDeviceSession());
   const [error, setError] = useState('');
   const [timeLeftSec, setTimeLeftSec] = useState(0);
   const [submittedQIdx, setSubmittedQIdx] = useState<number | null>(null);
 
   const channelRef = useRef<BroadcastChannel | null>(null);
+  const mqttRef = useRef<SimpleMqttClient | null>(null);
+  const activeCodeRef = useRef<string>('');
+  const joinedRef = useRef<boolean>(false);
+  const pendingJoinRef = useRef<{ code: string; name: string; timer: number } | null>(null);
 
   useEffect(() => {
     const ch = openDevicesChannel();
     channelRef.current = ch;
 
-    const handleSync = (next: LiveDeviceSession | null) => {
+    const handleIncomingSession = (next: LiveDeviceSession | null) => {
       if (!next) return;
+      if (activeCodeRef.current && next.roomCode !== activeCodeRef.current) return;
+
       setSession(next);
+
+      if (pendingJoinRef.current && next.roomCode === pendingJoinRef.current.code) {
+        const pending = pendingJoinRef.current;
+        window.clearTimeout(pending.timer);
+        pendingJoinRef.current = null;
+        setConnecting(false);
+        setError('');
+        setJoined(true);
+        joinedRef.current = true;
+
+        const joinMsg: DeviceChannelMessage = {
+          type: 'JOIN_PLAYER',
+          roomCode: pending.code,
+          playerId,
+          name: pending.name,
+        };
+        ch?.postMessage(joinMsg);
+        mqttRef.current?.publish(getRoomInTopic(pending.code), JSON.stringify(joinMsg));
+        playTone('success', true);
+      }
     };
 
     const onMsg = (ev: MessageEvent<DeviceChannelMessage>) => {
       if (ev.data?.type === 'SYNC_STATE') {
-        handleSync(ev.data.session);
+        handleIncomingSession(ev.data.session);
       }
     };
 
     const onStorage = () => {
-      handleSync(loadDeviceSession());
+      handleIncomingSession(loadDeviceSession());
     };
 
     ch?.addEventListener('message', onMsg);
     window.addEventListener('storage', onStorage);
 
     const poll = setInterval(() => {
-      handleSync(loadDeviceSession());
+      const local = loadDeviceSession();
+      if (local && (!activeCodeRef.current || local.roomCode === activeCodeRef.current)) {
+        handleIncomingSession(local);
+      }
     }, 600);
 
     return () => {
+      if (pendingJoinRef.current) {
+        window.clearTimeout(pendingJoinRef.current.timer);
+      }
       ch?.removeEventListener('message', onMsg);
       ch?.close();
+      mqttRef.current?.close();
+      mqttRef.current = null;
       window.removeEventListener('storage', onStorage);
       clearInterval(poll);
     };
-  }, []);
+  }, [playerId]);
 
   useEffect(() => {
     const q = session?.currentQuestion;
@@ -76,25 +115,114 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
   const handleJoin = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
-    const trimmedCode = roomCode.trim();
+    const cleanCode = normalizeDigits(roomCode);
+
     if (trimmedName.length < 2) {
-      setError('فضلاً اكتب اسمك.');
+      setError('فضلاً اكتب اسمك الكريم.');
       return;
     }
-    const latest = loadDeviceSession();
-    if (!latest || latest.roomCode !== trimmedCode) {
-      setError('تأكد من رمز الغرفة الظاهر في لوحة المعلم.');
+    if (!/^\d{4}$/.test(cleanCode)) {
+      setError('فضلاً أدخل رمز الغرفة المكون من ٤ أرقام.');
       return;
     }
+
     setError('');
-    setJoined(true);
+    setConnecting(true);
+    activeCodeRef.current = cleanCode;
+    setRoomCode(cleanCode);
+
+    // 1. Check same-browser session immediately
+    const latest = loadDeviceSession();
+    if (latest && latest.roomCode === cleanCode) {
+      setSession(latest);
+      setConnecting(false);
+      setJoined(true);
+      joinedRef.current = true;
+
+      const joinMsg: DeviceChannelMessage = {
+        type: 'JOIN_PLAYER',
+        roomCode: cleanCode,
+        playerId,
+        name: trimmedName,
+      };
+      channelRef.current?.postMessage(joinMsg);
+
+      // Also attach MQTT so subsequent answers/updates sync both ways
+      mqttRef.current?.close();
+      const mqtt = createSimpleMqttClient();
+      mqttRef.current = mqtt;
+      mqtt.subscribe(getRoomStateTopic(cleanCode));
+      mqtt.onMessage((_t, payload) => {
+        try {
+          const msg = JSON.parse(payload) as DeviceChannelMessage;
+          if (msg?.type === 'SYNC_STATE' && msg.session.roomCode === cleanCode) {
+            setSession(msg.session);
+          }
+        } catch {
+          // ignore
+        }
+      });
+      mqtt.publish(getRoomInTopic(cleanCode), JSON.stringify(joinMsg));
+      playTone('success', true);
+      return;
+    }
+
+    // 2. Otherwise connect cross-device via MQTT & BroadcastChannel REQUEST_SYNC
+    if (pendingJoinRef.current) {
+      window.clearTimeout(pendingJoinRef.current.timer);
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      if (pendingJoinRef.current && !joinedRef.current) {
+        pendingJoinRef.current = null;
+        setConnecting(false);
+        setError('لم يتم العثور على غرفة بهذا الرمز حاليًا. تأكد أن المعلم فتح تبويب «📱 مسابقة الأجهزة».');
+      }
+    }, 4500);
+
+    pendingJoinRef.current = { code: cleanCode, name: trimmedName, timer: timeoutId };
+
     channelRef.current?.postMessage({
-      type: 'JOIN_PLAYER',
-      roomCode: trimmedCode,
-      playerId,
-      name: trimmedName,
+      type: 'REQUEST_SYNC',
+      roomCode: cleanCode,
     } satisfies DeviceChannelMessage);
-    playTone('success', true);
+
+    mqttRef.current?.close();
+    const mqtt = createSimpleMqttClient();
+    mqttRef.current = mqtt;
+    mqtt.subscribe(getRoomStateTopic(cleanCode));
+    mqtt.onMessage((_topic, payload) => {
+      try {
+        const msg = JSON.parse(payload) as DeviceChannelMessage;
+        if (msg?.type === 'SYNC_STATE' && msg.session.roomCode === cleanCode) {
+          setSession(msg.session);
+          if (pendingJoinRef.current && pendingJoinRef.current.code === cleanCode) {
+            const p = pendingJoinRef.current;
+            window.clearTimeout(p.timer);
+            pendingJoinRef.current = null;
+            setConnecting(false);
+            setError('');
+            setJoined(true);
+            joinedRef.current = true;
+            const joinMsg: DeviceChannelMessage = {
+              type: 'JOIN_PLAYER',
+              roomCode: cleanCode,
+              playerId,
+              name: p.name,
+            };
+            channelRef.current?.postMessage(joinMsg);
+            mqtt.publish(getRoomInTopic(cleanCode), JSON.stringify(joinMsg));
+            playTone('success', true);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    });
+    mqtt.publish(
+      getRoomInTopic(cleanCode),
+      JSON.stringify({ type: 'REQUEST_SYNC', roomCode: cleanCode } satisfies DeviceChannelMessage)
+    );
   };
 
   const handleAnswer = (idx: number) => {
@@ -102,14 +230,16 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
     if (submittedQIdx === session.currentQuestion.index) return;
 
     setSubmittedQIdx(session.currentQuestion.index);
-    channelRef.current?.postMessage({
+    const msg: DeviceChannelMessage = {
       type: 'SUBMIT_ANSWER',
       roomCode: session.roomCode,
       playerId,
       questionIndex: session.currentQuestion.index,
       choiceIndex: idx,
       submittedAt: Date.now(),
-    } satisfies DeviceChannelMessage);
+    };
+    channelRef.current?.postMessage(msg);
+    mqttRef.current?.publish(getRoomInTopic(session.roomCode), JSON.stringify(msg));
     playTone('click', true);
   };
 
@@ -148,14 +278,16 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
             </label>
 
             <label className="block">
-              <span className="mb-1 block text-sm font-black text-slate-700">رمز الغرفة (من شاشة المعلم)</span>
+              <span className="mb-1 block text-sm font-black text-slate-700">
+                رمز الغرفة (من شاشة المعلم)
+              </span>
               <input
                 type="text"
                 inputMode="numeric"
                 required
                 value={roomCode}
-                onChange={(e) => setRoomCode(e.target.value)}
-                placeholder="مثال: 2481"
+                onChange={(e) => setRoomCode(normalizeDigits(e.target.value))}
+                placeholder="أدخل ٤ أرقام"
                 className="w-full rounded-2xl border-2 border-slate-200 p-3 text-center text-xl font-black tracking-widest focus:border-turq-400 focus:outline-none"
               />
             </label>
@@ -164,26 +296,40 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
 
             <button
               type="submit"
-              className="touch-target w-full rounded-2xl bg-turq-500 py-3.5 text-lg font-black text-white shadow-lg hover:bg-turq-600"
+              disabled={connecting}
+              className="touch-target w-full rounded-2xl bg-turq-500 py-3.5 text-lg font-black text-white shadow-lg hover:bg-turq-600 disabled:opacity-60"
             >
-              دخول المسابقة 🚀
+              {connecting ? 'جاري الاتصال بالغرفة... ⏳' : 'دخول المسابقة 🚀'}
             </button>
           </form>
         ) : session?.phase === 'lobby' ? (
           <div className="my-8 text-center">
-            <p className="text-4xl animate-bounce">⏳</p>
+            <p className="animate-bounce text-4xl">⏳</p>
             <p className="mt-3 text-xl font-black text-turq-900">أهلاً يا {name}!</p>
             <p className="mt-1 font-bold text-slate-600">
-              تم انضمام جهازك بنجاح. انتظر بدء المسابقة من المعلم...
+              تم انضمام جهازك للغرفة ({roomCode}) بنجاح. انتظر بدء المسابقة من المعلم...
             </p>
           </div>
         ) : session?.phase === 'podium' ? (
-          <div className="my-6 text-center space-y-3">
+          <div className="my-6 space-y-4 text-center">
             <p className="text-5xl">🏆</p>
             <h3 className="text-2xl font-black text-turq-900">انتهت المسابقة!</h3>
             <p className="text-lg font-black text-brand-orange">
               مركزك: {myRank > 0 ? `#${myRank}` : '—'} • نقاطك: {me?.score ?? 0}
             </p>
+            {ranked.length > 0 && (
+              <div className="rounded-2xl border border-turq-200 bg-turq-50/50 p-3 text-right text-sm">
+                <p className="mb-2 text-center font-black text-turq-900">الأوائل الثلاثة</p>
+                {ranked.slice(0, 3).map((r, idx) => (
+                  <div key={r.id} className="flex justify-between py-1 font-bold">
+                    <span>
+                      {idx === 0 ? '🥇' : idx === 1 ? '🥈' : '🥉'} {r.name}
+                    </span>
+                    <span className="text-amber-700">{r.score} نقطة</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         ) : session?.currentQuestion ? (
           <div className="mt-4 space-y-4">
