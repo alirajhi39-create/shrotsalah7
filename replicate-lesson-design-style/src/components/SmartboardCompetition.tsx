@@ -1,6 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { COMPETITION_QUESTIONS, CompetitionQuestion } from '../data/lessonData';
+import { shuffleArray, shuffleOptionsWithCorrect } from '../utils/shuffle';
+import { safeGetStorage, safeSetStorage } from '../utils/storage';
 import { ConfettiBurst, playTone } from './SoundConfetti';
+
+function buildShuffledQuestions(shuffleOrder = true): CompetitionQuestion[] {
+  const list = shuffleOrder ? shuffleArray(COMPETITION_QUESTIONS) : [...COMPETITION_QUESTIONS];
+  return list.map((q) => {
+    const mixed = shuffleOptionsWithCorrect(q.options, q.correctIndex);
+    return { ...q, options: mixed.options, correctIndex: mixed.correctIndex };
+  });
+}
 
 export interface Team {
   id: string;
@@ -24,7 +34,7 @@ const TEAMS_STORAGE_KEY = 'shrotsalsh2_smartboard_teams';
 export const SmartboardCompetition: React.FC = () => {
   const [teams, setTeams] = useState<Team[]>(() => {
     try {
-      const saved = localStorage.getItem(TEAMS_STORAGE_KEY);
+      const saved = safeGetStorage(TEAMS_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as Team[];
         if (Array.isArray(parsed) && parsed.length >= 2) return parsed;
@@ -38,7 +48,7 @@ export const SmartboardCompetition: React.FC = () => {
     ];
   });
 
-  const [questions, setQuestions] = useState<CompetitionQuestion[]>(COMPETITION_QUESTIONS);
+  const [questions, setQuestions] = useState<CompetitionQuestion[]>(() => buildShuffledQuestions(true));
   const [qIdx, setQIdx] = useState(0);
   const [activeTeamIdx, setActiveTeamIdx] = useState(0);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
@@ -51,7 +61,7 @@ export const SmartboardCompetition: React.FC = () => {
   const [editingTeams, setEditingTeams] = useState(false);
 
   useEffect(() => {
-    localStorage.setItem(TEAMS_STORAGE_KEY, JSON.stringify(teams));
+    safeSetStorage(TEAMS_STORAGE_KEY, JSON.stringify(teams));
   }, [teams]);
 
   // Countdown timer
@@ -140,13 +150,8 @@ export const SmartboardCompetition: React.FC = () => {
     }
   };
 
-  const startNewRound = (shuffle = false) => {
-    if (shuffle) {
-      const copy = [...COMPETITION_QUESTIONS].sort(() => Math.random() - 0.5);
-      setQuestions(copy);
-    } else {
-      setQuestions(COMPETITION_QUESTIONS);
-    }
+  const startNewRound = (shuffleOrder = true) => {
+    setQuestions(buildShuffledQuestions(shuffleOrder));
     setQIdx(0);
     setActiveTeamIdx(0);
     setSelectedOption(null);

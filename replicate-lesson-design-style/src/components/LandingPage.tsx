@@ -9,6 +9,7 @@ interface LandingPageProps {
   onStart: (name: string, section: ClassSection) => void;
   onResume: () => void;
   onOpenTeacher: () => void;
+  onOpenDeviceJoin: () => void;
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({
@@ -18,6 +19,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onStart,
   onResume,
   onOpenTeacher,
+  onOpenDeviceJoin,
 }) => {
   const [name, setName] = useState(existingStudent?.name || '');
   const [section, setSection] = useState<ClassSection>(existingStudent?.section || 'الثالث (أ)');
@@ -48,6 +50,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenDeviceJoin}
+            className="rounded-2xl bg-brand-blue px-4 py-2 text-sm font-black text-white shadow transition hover:opacity-95"
+          >
+            📱 مسابقة الأجهزة
+          </button>
           <button
             type="button"
             onClick={onToggleSmartboard}

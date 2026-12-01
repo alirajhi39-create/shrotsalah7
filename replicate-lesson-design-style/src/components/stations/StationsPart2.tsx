@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { NINE_CONDITIONS, PRAYER_TIMES_DATA } from '../../data/lessonData';
 import { StudentRecord } from '../../types';
+import { shuffleArray, shuffleOptionsWithCorrect } from '../../utils/shuffle';
 import { PrayerSceneSvg } from '../PrayerVisuals';
 
 interface StationProps {
@@ -16,7 +17,23 @@ export const Station7Niyyah: React.FC<StationProps> = ({ onComplete, playSfx }) 
   const [deduced, setDeduced] = useState<number | null>(null);
   const [scenarioAns, setScenarioAns] = useState<number | null>(null);
 
-  const canFinish = deduced === 1 && scenarioAns === 0;
+  const deducedQuiz = useMemo(
+    () => shuffleOptionsWithCorrect(['استقبال القبلة', 'النِّيَّةُ', 'إزالة النجاسة'], 1),
+    []
+  );
+  const scenarioQuiz = useMemo(
+    () =>
+      shuffleOptionsWithCorrect(
+        [
+          'أنصحه بألا ينطق بالنية لأن النية محلها القلب',
+          'أخبره أن النطق بالنية واجب بصوت مرتفع',
+        ],
+        0
+      ),
+    []
+  );
+
+  const canFinish = deduced === deducedQuiz.correctIndex && scenarioAns === scenarioQuiz.correctIndex;
 
   return (
     <div className="space-y-6 animate-fadeup">
@@ -38,17 +55,17 @@ export const Station7Niyyah: React.FC<StationProps> = ({ onComplete, playSfx }) 
             • أَسْتَنْتِجُ مِنْ هَذَا الحَدِيثِ شَرْطًا مِنْ شُرُوطِ الصَّلَاةِ:
           </p>
           <div className="mt-3 grid gap-2 sm:grid-cols-3">
-            {['استقبال القبلة', 'النِّيَّةُ', 'إزالة النجاسة'].map((opt, idx) => (
+            {deducedQuiz.options.map((opt, idx) => (
               <button
                 key={opt}
                 type="button"
                 onClick={() => {
                   setDeduced(idx);
-                  playSfx(idx === 1 ? 'success' : 'error');
+                  playSfx(idx === deducedQuiz.correctIndex ? 'success' : 'error');
                 }}
                 className={`touch-target rounded-2xl border-2 p-3.5 text-base font-black transition ${
                   deduced === idx
-                    ? idx === 1
+                    ? idx === deducedQuiz.correctIndex
                       ? 'border-brand-green bg-emerald-50 text-emerald-900'
                       : 'border-rose-400 bg-rose-50 text-rose-900 animate-wiggle'
                     : 'border-slate-200 bg-slate-50 hover:border-turq-300'
@@ -71,20 +88,17 @@ export const Station7Niyyah: React.FC<StationProps> = ({ onComplete, playSfx }) 
           🧠 موقف تطبيقي: وقف فهد ليصلي العصر وقال بصوت مسموع: «نويت أصلي العصر أربع ركعات». بمَ تنصحه؟
         </p>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          {[
-            'أنصحه بألا ينطق بالنية لأن النية محلها القلب',
-            'أخبره أن النطق بالنية واجب بصوت مرتفع',
-          ].map((opt, idx) => (
+          {scenarioQuiz.options.map((opt, idx) => (
             <button
               key={opt}
               type="button"
               onClick={() => {
                 setScenarioAns(idx);
-                playSfx(idx === 0 ? 'success' : 'error');
+                playSfx(idx === scenarioQuiz.correctIndex ? 'success' : 'error');
               }}
               className={`touch-target rounded-2xl border-2 p-3.5 text-right text-sm font-bold transition sm:text-base ${
                 scenarioAns === idx
-                  ? idx === 0
+                  ? idx === scenarioQuiz.correctIndex
                     ? 'border-brand-green bg-emerald-50 text-emerald-900'
                     : 'border-rose-400 bg-rose-50 text-rose-900 animate-wiggle'
                   : 'border-slate-200 bg-slate-50 hover:border-turq-300'
@@ -115,7 +129,10 @@ export const Station7Niyyah: React.FC<StationProps> = ({ onComplete, playSfx }) 
    ========================================================= */
 export const Station8NineConditions: React.FC<StationProps> = ({ onComplete, playSfx }) => {
   const missingNums = [2, 4, 6, 8];
-  const wordBank = ['العقل', 'الطهارة', 'إزالة النجاسة', 'استقبال القبلة'];
+  const wordBank = useMemo(
+    () => shuffleArray(['العقل', 'الطهارة', 'إزالة النجاسة', 'استقبال القبلة']),
+    []
+  );
 
   const [slots, setSlots] = useState<Record<number, string>>({});
   const [selectedWord, setSelectedWord] = useState<string | null>(null);
@@ -273,20 +290,28 @@ export const Station8NineConditions: React.FC<StationProps> = ({ onComplete, pla
    STATION 9: Activity 3 - Specify Prayer Times (Page 69)
    ========================================================= */
 export const Station9Activity3Times: React.FC<StationProps> = ({ onComplete, playSfx }) => {
-  const startChoices = [
-    'طلوع الفجر الثاني',
-    'زوال الشمس',
-    'خروج وقت الظهر',
-    'غروب الشمس',
-    'مغيب الشفق الأحمر',
-  ];
-  const endChoices = [
-    'طلوع الشمس',
-    'أن يصير ظل كل شيء مثله',
-    'اصفرار الشمس',
-    'أن يغيب الشفق الأحمر',
-    'نصف الليل',
-  ];
+  const startChoices = useMemo(
+    () =>
+      shuffleArray([
+        'طلوع الفجر الثاني',
+        'زوال الشمس',
+        'خروج وقت الظهر',
+        'غروب الشمس',
+        'مغيب الشفق الأحمر',
+      ]),
+    []
+  );
+  const endChoices = useMemo(
+    () =>
+      shuffleArray([
+        'طلوع الشمس',
+        'أن يصير ظل كل شيء مثله',
+        'اصفرار الشمس',
+        'أن يغيب الشفق الأحمر',
+        'نصف الليل',
+      ]),
+    []
+  );
 
   const [starts, setStarts] = useState<Record<string, string>>({});
   const [ends, setEnds] = useState<Record<string, string>>({});
@@ -422,7 +447,42 @@ export const Station10Detective: React.FC<StationProps> = ({ onComplete, playSfx
   const [case2, setCase2] = useState<number | null>(null);
   const [q2, setQ2] = useState<number | null>(null);
 
-  const allDone = case1 === 0 && case2 === 1 && q2 === 1;
+  const c1Quiz = useMemo(
+    () =>
+      shuffleOptionsWithCorrect(
+        [
+          'يتجه نحو القبلة (الكعبة المشرفة) ويعيد صلاته لأن استقبال القبلة شرط لصحة الصلاة',
+          'صلاته صحيحة ولا يلزمه استقبال القبلة',
+        ],
+        0
+      ),
+    []
+  );
+  const c2Quiz = useMemo(
+    () =>
+      shuffleOptionsWithCorrect(
+        [
+          'تصح صلاته ما دام صلى ثلاث ركعات',
+          'لا تصح صلاته؛ بل ينتظر حتى تغرب الشمس ويدخل وقت المغرب ثم يصلي',
+        ],
+        1
+      ),
+    []
+  );
+  const q2Quiz = useMemo(
+    () =>
+      shuffleOptionsWithCorrect(
+        [
+          'نعم، تكفي ثمانية شروط فقط',
+          'لا، لا تصح الصلاة إلا بتحقيق جميع الشروط التسعة',
+        ],
+        1
+      ),
+    []
+  );
+
+  const allDone =
+    case1 === c1Quiz.correctIndex && case2 === c2Quiz.correctIndex && q2 === q2Quiz.correctIndex;
 
   return (
     <div className="space-y-6 animate-fadeup">
@@ -438,20 +498,17 @@ export const Station10Detective: React.FC<StationProps> = ({ onComplete, playSfx
         <div className="mt-4 rounded-2xl border-2 border-turq-200 bg-turq-50/40 p-4">
           <p className="text-base font-black text-turq-900">الموقف (١): «صَلَّى سعدٌ عكسَ القِبْلَةِ»</p>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {[
-              'يتجه نحو القبلة (الكعبة المشرفة) ويعيد صلاته لأن استقبال القبلة شرط لصحة الصلاة',
-              'صلاته صحيحة ولا يلزمه استقبال القبلة',
-            ].map((opt, idx) => (
+            {c1Quiz.options.map((opt, idx) => (
               <button
                 key={opt}
                 type="button"
                 onClick={() => {
                   setCase1(idx);
-                  playSfx(idx === 0 ? 'success' : 'error');
+                  playSfx(idx === c1Quiz.correctIndex ? 'success' : 'error');
                 }}
                 className={`touch-target rounded-2xl border-2 p-3 text-right text-sm font-bold transition ${
                   case1 === idx
-                    ? idx === 0
+                    ? idx === c1Quiz.correctIndex
                       ? 'border-brand-green bg-emerald-50 text-emerald-900'
                       : 'border-rose-400 bg-rose-50 text-rose-900 animate-wiggle'
                     : 'border-slate-200 bg-white hover:border-turq-300'
@@ -469,20 +526,17 @@ export const Station10Detective: React.FC<StationProps> = ({ onComplete, playSfx
             الموقف (٢): «صَلَّى مُحَمَّدٌ المَغْرِبَ قَبْلَ غُرُوبِ الشَّمْسِ»
           </p>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {[
-              'تصح صلاته ما دام صلى ثلاث ركعات',
-              'لا تصح صلاته؛ بل ينتظر حتى تغرب الشمس ويدخل وقت المغرب ثم يصلي',
-            ].map((opt, idx) => (
+            {c2Quiz.options.map((opt, idx) => (
               <button
                 key={opt}
                 type="button"
                 onClick={() => {
                   setCase2(idx);
-                  playSfx(idx === 1 ? 'success' : 'error');
+                  playSfx(idx === c2Quiz.correctIndex ? 'success' : 'error');
                 }}
                 className={`touch-target rounded-2xl border-2 p-3 text-right text-sm font-bold transition ${
                   case2 === idx
-                    ? idx === 1
+                    ? idx === c2Quiz.correctIndex
                       ? 'border-brand-green bg-emerald-50 text-emerald-900'
                       : 'border-rose-400 bg-rose-50 text-rose-900 animate-wiggle'
                     : 'border-slate-200 bg-white hover:border-turq-300'
@@ -500,20 +554,17 @@ export const Station10Detective: React.FC<StationProps> = ({ onComplete, playSfx
             ٢. عَدَدُ شُرُوطِ الصَّلَاةِ تِسْعَةٌ، فَإِذَا صَلَّيْتَ بِدُونِ تَحْقِيقِ أَحَدِ هَذِهِ الشُّرُوطِ فَهَلْ صَلَاتُكَ صَحِيحَةٌ؟
           </p>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {[
-              'نعم، تكفي ثمانية شروط فقط',
-              'لا، لا تصح الصلاة إلا بتحقيق جميع الشروط التسعة',
-            ].map((opt, idx) => (
+            {q2Quiz.options.map((opt, idx) => (
               <button
                 key={opt}
                 type="button"
                 onClick={() => {
                   setQ2(idx);
-                  playSfx(idx === 1 ? 'success' : 'error');
+                  playSfx(idx === q2Quiz.correctIndex ? 'success' : 'error');
                 }}
                 className={`touch-target rounded-2xl border-2 p-3 text-right text-sm font-bold transition ${
                   q2 === idx
-                    ? idx === 1
+                    ? idx === q2Quiz.correctIndex
                       ? 'border-brand-green bg-emerald-50 text-emerald-900'
                       : 'border-rose-400 bg-rose-50 text-rose-900 animate-wiggle'
                     : 'border-slate-200 bg-slate-50 hover:border-turq-300'
@@ -544,51 +595,57 @@ export const Station10Detective: React.FC<StationProps> = ({ onComplete, playSfx
    STATION 11: Final Interactive Evaluation (Page 70 Q3 + Quiz)
    ========================================================= */
 export const Station11FinalQuiz: React.FC<StationProps> = ({ onComplete, playSfx }) => {
-  const questions = [
-    {
-      id: 1,
-      hasImage: true,
-      q: 'أ. انظر إلى الصورة (صفحة ٧٠): مَا الوَقْتُ الَّذِي تَدُلُّ عليه الصُّورَةُ؟',
-      options: ['طلوع الفجر الثاني', 'غروب الشمس وبداية الشفق الأحمر', 'زوال الشمس'],
-      correct: 1,
-    },
-    {
-      id: 2,
-      q: 'ب. مَا الصَّلَاةُ الَّتِي تُؤَدَّى فِي هَذَا الوَقْتِ؟',
-      options: ['صلاة المغرب', 'صلاة الظهر', 'صلاة الفجر'],
-      correct: 0,
-    },
-    {
-      id: 3,
-      q: 'مَا الدَّلِيلُ على أنَّ النِّيَّةَ شرطٌ مِنْ شروطِ الصلاة؟',
-      options: [
-        'قوله ﷺ: «إنما الأعمال بالنيات»',
-        'قوله تعالى: ﴿إن الصلاة كانت على المؤمنين كتابًا موقوتًا﴾',
-        'اتجاه الكعبة في مكة المكرمة',
-      ],
-      correct: 0,
-    },
-    {
-      id: 4,
-      q: 'متى يخرجُ وقتُ صلاةِ الظهر ويدخلُ وقتُ صلاةِ العصر؟',
-      options: [
-        'عند طلوع الشمس',
-        'إذا صار ظل كل شيء مثله (بعد فيء الزوال)',
-        'عند مغيب الشفق الأحمر',
-      ],
-      correct: 1,
-    },
-    {
-      id: 5,
-      q: 'أيُّ العبارات التالية صحيحة عن النِّيَّة في الصلاة؟',
-      options: [
-        'يُنطق بها بصوتٍ مرتفع قبل التكبير',
-        'محلها القلب ولا يُنطق بها باللسان',
-        'ليست من شروط الصلاة التسعة',
-      ],
-      correct: 1,
-    },
-  ];
+  const questions = useMemo(() => {
+    const base = [
+      {
+        id: 1,
+        hasImage: true,
+        q: 'أ. انظر إلى الصورة (صفحة ٧٠): مَا الوَقْتُ الَّذِي تَدُلُّ عليه الصُّورَةُ؟',
+        options: ['طلوع الفجر الثاني', 'غروب الشمس وبداية الشفق الأحمر', 'زوال الشمس'],
+        correct: 1,
+      },
+      {
+        id: 2,
+        q: 'ب. مَا الصَّلَاةُ الَّتِي تُؤَدَّى فِي هَذَا الوَقْتِ؟',
+        options: ['صلاة المغرب', 'صلاة الظهر', 'صلاة الفجر'],
+        correct: 0,
+      },
+      {
+        id: 3,
+        q: 'مَا الدَّلِيلُ على أنَّ النِّيَّةَ شرطٌ مِنْ شروطِ الصلاة؟',
+        options: [
+          'قوله ﷺ: «إنما الأعمال بالنيات»',
+          'قوله تعالى: ﴿إن الصلاة كانت على المؤمنين كتابًا موقوتًا﴾',
+          'اتجاه الكعبة في مكة المكرمة',
+        ],
+        correct: 0,
+      },
+      {
+        id: 4,
+        q: 'متى يخرجُ وقتُ صلاةِ الظهر ويدخلُ وقتُ صلاةِ العصر؟',
+        options: [
+          'عند طلوع الشمس',
+          'إذا صار ظل كل شيء مثله (بعد فيء الزوال)',
+          'عند مغيب الشفق الأحمر',
+        ],
+        correct: 1,
+      },
+      {
+        id: 5,
+        q: 'أيُّ العبارات التالية صحيحة عن النِّيَّة في الصلاة؟',
+        options: [
+          'يُنطق بها بصوتٍ مرتفع قبل التكبير',
+          'محلها القلب ولا يُنطق بها باللسان',
+          'ليست من شروط الصلاة التسعة',
+        ],
+        correct: 1,
+      },
+    ];
+    return base.map((item) => {
+      const shuffled = shuffleOptionsWithCorrect(item.options, item.correct);
+      return { ...item, options: shuffled.options, correct: shuffled.correctIndex };
+    });
+  }, []);
 
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [submitted, setSubmitted] = useState(false);
@@ -694,14 +751,20 @@ export const Station12Champion: React.FC<Station12Props> = ({
   onComplete,
   playSfx,
 }) => {
-  const gameItems = [
-    { clue: 'طلوع الفجر الثاني ⬅️ طلوع الشمس', answer: 'الفجر', choices: ['الفجر', 'الظهر', 'العشاء'] },
-    { clue: 'زوال الشمس ⬅️ ظل كل شيء مثله', answer: 'الظهر', choices: ['المغرب', 'الظهر', 'الفجر'] },
-    { clue: 'خروج وقت الظهر ⬅️ اصفرار الشمس', answer: 'العصر', choices: ['العشاء', 'العصر', 'المغرب'] },
-    { clue: 'غروب الشمس ⬅️ غياب الشفق الأحمر', answer: 'المغرب', choices: ['المغرب', 'الظهر', 'العصر'] },
-    { clue: 'مغيب الشفق الأحمر ⬅️ نصف الليل', answer: 'العشاء', choices: ['الفجر', 'العشاء', 'الظهر'] },
-    { clue: 'الاتجاه نحو الكعبة المشرفة في مكة', answer: 'استقبال القبلة', choices: ['النية', 'استقبال القبلة', 'دخول الوقت'] },
-  ];
+  const gameItems = useMemo(() => {
+    const base = [
+      { clue: 'طلوع الفجر الثاني ⬅️ طلوع الشمس', answer: 'الفجر', choices: ['الفجر', 'الظهر', 'العشاء'] },
+      { clue: 'زوال الشمس ⬅️ ظل كل شيء مثله', answer: 'الظهر', choices: ['المغرب', 'الظهر', 'الفجر'] },
+      { clue: 'خروج وقت الظهر ⬅️ اصفرار الشمس', answer: 'العصر', choices: ['العشاء', 'العصر', 'المغرب'] },
+      { clue: 'غروب الشمس ⬅️ غياب الشفق الأحمر', answer: 'المغرب', choices: ['المغرب', 'الظهر', 'العصر'] },
+      { clue: 'مغيب الشفق الأحمر ⬅️ نصف الليل', answer: 'العشاء', choices: ['الفجر', 'العشاء', 'الظهر'] },
+      { clue: 'الاتجاه نحو الكعبة المشرفة في مكة', answer: 'استقبال القبلة', choices: ['النية', 'استقبال القبلة', 'دخول الوقت'] },
+    ];
+    return shuffleArray(base).map((item) => ({
+      ...item,
+      choices: shuffleArray(item.choices),
+    }));
+  }, []);
 
   const [step, setStep] = useState(0);
   const [gameScore, setGameScore] = useState(0);

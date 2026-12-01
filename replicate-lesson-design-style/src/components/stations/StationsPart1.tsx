@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { CITY_CALENDAR } from '../../data/lessonData';
+import { shuffleArray, shuffleOptionsWithCorrect } from '../../utils/shuffle';
 import { InteractiveShadowSimulator, PrayerSceneSvg } from '../PrayerVisuals';
 
 interface StationProps {
@@ -12,29 +13,35 @@ interface StationProps {
    STATION 1: Brainstorming & Expectation Questions
    ========================================================= */
 export const Station1Brainstorm: React.FC<StationProps> = ({ onComplete, playSfx }) => {
-  const questions = [
-    {
-      id: 1,
-      q: 'هل تصح صلاة الظهر لو صلاها خالد الساعة ٩ صباحًا قبل دخول وقتها؟',
-      options: ['نعم، تصح في أي وقت', 'لا، لا تصح قبل دخول وقتها'],
-      correct: 1,
-      feedback: 'أحسنت! لكل صلاة وقت محدد لا تصح الصلاة قبله.',
-    },
-    {
-      id: 2,
-      q: 'هل يجوز للمسلم أن يصلي متجهًا إلى أي جهة يريدها دون استقبال الكعبة؟',
-      options: ['لا، يجب استقبال القبلة (الكعبة المشرفة)', 'نعم، أي جهة تكفي'],
-      correct: 0,
-      feedback: 'ممتاز! استقبال القبلة شرط أساسي لصحة الصلاة.',
-    },
-    {
-      id: 3,
-      q: 'عندما يقف المسلم للصلاة، هل ينطق بالنية بصوت عالٍ أم محلها القلب؟',
-      options: ['ينطق بها بصوت مسموع', 'النية محلها القلب ولا ينطق بها'],
-      correct: 1,
-      feedback: 'رائع! لا تنطق بالنية، فالنية محلها القلب.',
-    },
-  ];
+  const questions = useMemo(() => {
+    const base = [
+      {
+        id: 1,
+        q: 'هل تصح صلاة الظهر لو صلاها خالد الساعة ٩ صباحًا قبل دخول وقتها؟',
+        options: ['نعم، تصح في أي وقت', 'لا، لا تصح قبل دخول وقتها'],
+        correct: 1,
+        feedback: 'أحسنت! لكل صلاة وقت محدد لا تصح الصلاة قبله.',
+      },
+      {
+        id: 2,
+        q: 'هل يجوز للمسلم أن يصلي متجهًا إلى أي جهة يريدها دون استقبال الكعبة؟',
+        options: ['لا، يجب استقبال القبلة (الكعبة المشرفة)', 'نعم، أي جهة تكفي'],
+        correct: 0,
+        feedback: 'ممتاز! استقبال القبلة شرط أساسي لصحة الصلاة.',
+      },
+      {
+        id: 3,
+        q: 'عندما يقف المسلم للصلاة، هل ينطق بالنية بصوت عالٍ أم محلها القلب؟',
+        options: ['ينطق بها بصوت مسموع', 'النية محلها القلب ولا ينطق بها'],
+        correct: 1,
+        feedback: 'رائع! لا تنطق بالنية، فالنية محلها القلب.',
+      },
+    ];
+    return base.map((item) => {
+      const shuffled = shuffleOptionsWithCorrect(item.options, item.correct);
+      return { ...item, options: shuffled.options, correct: shuffled.correctIndex };
+    });
+  }, []);
 
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const allAnswered = Object.keys(answers).length === questions.length;
@@ -132,8 +139,10 @@ export const Station2Verse: React.FC<StationProps> = ({ onComplete, playSfx }) =
   const [revealedMeaning, setRevealedMeaning] = useState(false);
   const [picked, setPicked] = useState<number | null>(null);
 
-  const options = ['دخول الوقت', 'الجلوس بين السجدتين', 'قراءة دعاء الاستفتاح'];
-  const correctIdx = 0;
+  const { options, correctIndex: correctIdx } = useMemo(
+    () => shuffleOptionsWithCorrect(['دخول الوقت', 'الجلوس بين السجدتين', 'قراءة دعاء الاستفتاح'], 0),
+    []
+  );
 
   const handlePick = (idx: number) => {
     setPicked(idx);
@@ -236,6 +245,10 @@ export const Station2Verse: React.FC<StationProps> = ({ onComplete, playSfx }) =
    ========================================================= */
 export const Station3FajrDhuhr: React.FC<StationProps> = ({ onComplete, playSfx }) => {
   const [answer, setAnswer] = useState<number | null>(null);
+  const { options: fajrEndOpts, correctIndex: fajrEndCorrect } = useMemo(
+    () => shuffleOptionsWithCorrect(['عند زوال الشمس', 'عند طلوع الشمس', 'عند غروب الشمس'], 1),
+    []
+  );
 
   return (
     <div className="space-y-6 animate-fadeup">
@@ -287,17 +300,17 @@ export const Station3FajrDhuhr: React.FC<StationProps> = ({ onComplete, playSfx 
       <div className="rounded-3xl border-2 border-slate-100 bg-white p-5 shadow-sm">
         <p className="text-base font-black text-turq-900">✅ تحقّق سريع: متى ينتهي وقت صلاة الفجر؟</p>
         <div className="mt-3 grid gap-2 sm:grid-cols-3">
-          {['عند زوال الشمس', 'عند طلوع الشمس', 'عند غروب الشمس'].map((opt, idx) => (
+          {fajrEndOpts.map((opt, idx) => (
             <button
               key={opt}
               type="button"
               onClick={() => {
                 setAnswer(idx);
-                playSfx(idx === 1 ? 'success' : 'error');
+                playSfx(idx === fajrEndCorrect ? 'success' : 'error');
               }}
               className={`touch-target rounded-2xl border-2 p-3 font-bold transition ${
                 answer === idx
-                  ? idx === 1
+                  ? idx === fajrEndCorrect
                     ? 'border-brand-green bg-emerald-50 text-emerald-900'
                     : 'border-rose-400 bg-rose-50 text-rose-900 animate-wiggle'
                   : 'border-slate-200 bg-slate-50 hover:border-turq-300'
@@ -312,7 +325,7 @@ export const Station3FajrDhuhr: React.FC<StationProps> = ({ onComplete, playSfx 
       <div className="flex justify-end">
         <button
           type="button"
-          disabled={answer !== 1}
+          disabled={answer !== fajrEndCorrect}
           onClick={() => onComplete(3)}
           className="touch-target rounded-2xl bg-turq-500 px-8 py-4 text-lg font-black text-white shadow-lg shadow-turq-500/30 transition hover:bg-turq-600 disabled:cursor-not-allowed disabled:opacity-40"
         >
@@ -329,6 +342,17 @@ export const Station3FajrDhuhr: React.FC<StationProps> = ({ onComplete, playSfx 
 export const Station4AsrMaghribIsha: React.FC<StationProps> = ({ onComplete, playSfx }) => {
   const [selectedPrayer, setSelectedPrayer] = useState<'asr' | 'maghrib' | 'isha'>('asr');
   const [quizAns, setQuizAns] = useState<number | null>(null);
+  const { options: ishaOpts, correctIndex: ishaCorrect } = useMemo(
+    () =>
+      shuffleOptionsWithCorrect(
+        [
+          'نعم، دائمًا الساعة ١٢ ليلاً',
+          'لا، بل يُحسب نصف الوقت بين غروب الشمس وطلوع الفجر الثاني',
+        ],
+        1
+      ),
+    []
+  );
 
   const info = {
     asr: {
@@ -412,20 +436,17 @@ export const Station4AsrMaghribIsha: React.FC<StationProps> = ({ onComplete, pla
           🎯 تحقّق من فهمك: هل نهاية وقت صلاة العشاء (نصف الليل) تعني دائمًا الساعة ١٢:٠٠ ليلاً؟
         </p>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          {[
-            'نعم، دائمًا الساعة ١٢ ليلاً',
-            'لا، بل يُحسب نصف الوقت بين غروب الشمس وطلوع الفجر الثاني',
-          ].map((opt, idx) => (
+          {ishaOpts.map((opt, idx) => (
             <button
               key={opt}
               type="button"
               onClick={() => {
                 setQuizAns(idx);
-                playSfx(idx === 1 ? 'success' : 'error');
+                playSfx(idx === ishaCorrect ? 'success' : 'error');
               }}
               className={`touch-target rounded-2xl border-2 p-3.5 text-right text-sm font-bold transition sm:text-base ${
                 quizAns === idx
-                  ? idx === 1
+                  ? idx === ishaCorrect
                     ? 'border-brand-green bg-emerald-50 text-emerald-900'
                     : 'border-rose-400 bg-rose-50 text-rose-900 animate-wiggle'
                   : 'border-slate-200 bg-slate-50 hover:border-turq-300'
@@ -440,7 +461,7 @@ export const Station4AsrMaghribIsha: React.FC<StationProps> = ({ onComplete, pla
       <div className="flex justify-end">
         <button
           type="button"
-          disabled={quizAns !== 1}
+          disabled={quizAns !== ishaCorrect}
           onClick={() => onComplete(3)}
           className="touch-target rounded-2xl bg-turq-500 px-8 py-4 text-lg font-black text-white shadow-lg shadow-turq-500/30 transition hover:bg-turq-600 disabled:cursor-not-allowed disabled:opacity-40"
         >
@@ -461,9 +482,15 @@ export const Station5Activity1Calendar: React.FC<StationProps> = ({ onComplete, 
 
   const city = CITY_CALENDAR[cityIdx];
 
-  // Build plausible distractors for start and end
-  const startOptions = [city.maghrib, city.isha, city.asr];
-  const endOptions = [city.midnight, '12:00 م', city.fajr];
+  // Shuffle plausible distractors whenever city changes
+  const startOptions = useMemo(
+    () => shuffleArray([city.maghrib, city.isha, city.asr]),
+    [city]
+  );
+  const endOptions = useMemo(
+    () => shuffleArray([city.midnight, '12:00 م', city.fajr]),
+    [city]
+  );
 
   const handleCityChange = (idx: number) => {
     setCityIdx(idx);
@@ -621,11 +648,15 @@ export const Station5Activity1Calendar: React.FC<StationProps> = ({ onComplete, 
    STATION 6: Condition 8 - Facing the Qiblah (Page 68)
    ========================================================= */
 export const Station6Qiblah: React.FC<StationProps> = ({ onComplete, playSfx }) => {
-  const statements = [
-    { id: 1, text: 'تَقَعُ فِي مَكَّةَ المُكَرَّمَةِ.', shouldCheck: true },
-    { id: 2, text: 'قِبْلَةُ المُسْلِمِينَ.', shouldCheck: true },
-    { id: 3, text: 'تَقَعُ فِي المَدِينَةِ المُنَوَّرَةِ.', shouldCheck: false },
-  ];
+  const statements = useMemo(
+    () =>
+      shuffleArray([
+        { id: 1, text: 'تَقَعُ فِي مَكَّةَ المُكَرَّمَةِ.', shouldCheck: true },
+        { id: 2, text: 'قِبْلَةُ المُسْلِمِينَ.', shouldCheck: true },
+        { id: 3, text: 'تَقَعُ فِي المَدِينَةِ المُنَوَّرَةِ.', shouldCheck: false },
+      ]),
+    []
+  );
 
   const [picks, setPicks] = useState<Record<number, boolean>>({});
 

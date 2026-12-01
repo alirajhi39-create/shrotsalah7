@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { LandingPage } from './components/LandingPage';
 import { ConfettiBurst, playTone } from './components/SoundConfetti';
+import { StudentDeviceClient } from './components/StudentDeviceClient';
 import { TeacherDashboard } from './components/TeacherDashboard';
 import {
   Station1Brainstorm,
@@ -20,6 +21,7 @@ import {
 } from './components/stations/StationsPart2';
 import { STATIONS } from './data/lessonData';
 import { ClassSection, StudentRecord } from './types';
+import { safeGetStorage, safeRemoveStorage, safeSetStorage } from './utils/storage';
 
 const ACTIVE_KEY = 'shrotsalsh2_active_student';
 const RECORDS_KEY = 'shrotsalsh2_teacher_records';
@@ -27,7 +29,7 @@ const RECORDS_KEY = 'shrotsalsh2_teacher_records';
 export function App() {
   const [activeStudent, setActiveStudent] = useState<StudentRecord | null>(() => {
     try {
-      const raw = localStorage.getItem(ACTIVE_KEY);
+      const raw = safeGetStorage(ACTIVE_KEY);
       return raw ? (JSON.parse(raw) as StudentRecord) : null;
     } catch {
       return null;
@@ -36,7 +38,7 @@ export function App() {
 
   const [teacherRecords, setTeacherRecords] = useState<StudentRecord[]>(() => {
     try {
-      const raw = localStorage.getItem(RECORDS_KEY);
+      const raw = safeGetStorage(RECORDS_KEY);
       return raw ? (JSON.parse(raw) as StudentRecord[]) : [];
     } catch {
       return [];
@@ -45,19 +47,16 @@ export function App() {
 
   const [inLesson, setInLesson] = useState(false);
   const [showTeacher, setShowTeacher] = useState(false);
+  const [showDeviceJoin, setShowDeviceJoin] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [confetti, setConfetti] = useState(false);
   const [smartboardMode, setSmartboardMode] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('shrotsalsh2_smartboard_mode') === '1';
-    } catch {
-      return false;
-    }
+    return safeGetStorage('shrotsalsh2_smartboard_mode') === '1';
   });
 
   useEffect(() => {
     document.documentElement.classList.toggle('smartboard-mode', smartboardMode);
-    localStorage.setItem('shrotsalsh2_smartboard_mode', smartboardMode ? '1' : '0');
+    safeSetStorage('shrotsalsh2_smartboard_mode', smartboardMode ? '1' : '0');
   }, [smartboardMode]);
 
   const toggleSmartboard = () => {
@@ -71,14 +70,14 @@ export function App() {
 
   useEffect(() => {
     if (activeStudent) {
-      localStorage.setItem(ACTIVE_KEY, JSON.stringify(activeStudent));
+      safeSetStorage(ACTIVE_KEY, JSON.stringify(activeStudent));
       setTeacherRecords((prev) => {
         const idx = prev.findIndex((r) => r.id === activeStudent.id);
         const next =
           idx >= 0
             ? prev.map((r, i) => (i === idx ? activeStudent : r))
             : [activeStudent, ...prev];
-        localStorage.setItem(RECORDS_KEY, JSON.stringify(next));
+        safeSetStorage(RECORDS_KEY, JSON.stringify(next));
         return next;
       });
     }
@@ -151,8 +150,8 @@ export function App() {
   };
 
   const handleClearRecords = () => {
-    localStorage.removeItem(RECORDS_KEY);
-    localStorage.removeItem(ACTIVE_KEY);
+    safeRemoveStorage(RECORDS_KEY);
+    safeRemoveStorage(ACTIVE_KEY);
     setTeacherRecords([]);
     setActiveStudent(null);
     setInLesson(false);
@@ -162,7 +161,7 @@ export function App() {
     const now = new Date().toISOString();
     setTeacherRecords((prev) => {
       const next = prev.map((r) => (r.id === id ? { ...r, name, section, updatedAt: now } : r));
-      localStorage.setItem(RECORDS_KEY, JSON.stringify(next));
+      safeSetStorage(RECORDS_KEY, JSON.stringify(next));
       return next;
     });
     setActiveStudent((prev) =>
@@ -226,8 +225,10 @@ export function App() {
             onStart={handleStartNew}
             onResume={handleResume}
             onOpenTeacher={() => setShowTeacher(true)}
+            onOpenDeviceJoin={() => setShowDeviceJoin(true)}
           />
         </div>
+        {showDeviceJoin && <StudentDeviceClient onClose={() => setShowDeviceJoin(false)} />}
         {showTeacher && (
           <TeacherDashboard
             records={teacherRecords}

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ClassSection, StudentRecord } from '../types';
+import { DevicesCompetition } from './DevicesCompetition';
 import { SmartboardCompetition } from './SmartboardCompetition';
 
 interface TeacherDashboardProps {
@@ -18,7 +19,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   const [pin, setPin] = useState('');
   const [unlocked, setUnlocked] = useState(false);
   const [pinError, setPinError] = useState('');
-  const [activeTab, setActiveTab] = useState<'records' | 'competition'>('records');
+  const [activeTab, setActiveTab] = useState<'records' | 'competition' | 'devices'>('records');
   const [filter, setFilter] = useState<'all' | ClassSection>('all');
 
   // Student inline edit state
@@ -66,7 +67,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
     <div className="teacher-print-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm print:static print:block print:bg-white print:p-0 print:backdrop-blur-none">
       <div
         className={`teacher-print-sheet max-h-[92vh] w-full overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl animate-pop print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:p-4 print:shadow-none ${
-          activeTab === 'competition' ? 'max-w-6xl' : 'max-w-4xl'
+          activeTab === 'records' ? 'max-w-4xl' : 'max-w-6xl'
         }`}
       >
         {/* Screen Header */}
@@ -85,11 +86,11 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
           <div className="flex items-center gap-2">
             {unlocked && (
-              <div className="flex rounded-2xl bg-slate-100 p-1">
+              <div className="flex flex-wrap rounded-2xl bg-slate-100 p-1">
                 <button
                   type="button"
                   onClick={() => setActiveTab('records')}
-                  className={`rounded-xl px-4 py-2 text-sm font-black transition ${
+                  className={`rounded-xl px-3 py-2 text-xs font-black transition sm:px-4 sm:text-sm ${
                     activeTab === 'records'
                       ? 'bg-turq-500 text-white shadow'
                       : 'text-slate-700 hover:text-turq-900'
@@ -100,13 +101,24 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveTab('competition')}
-                  className={`rounded-xl px-4 py-2 text-sm font-black transition ${
+                  className={`rounded-xl px-3 py-2 text-xs font-black transition sm:px-4 sm:text-sm ${
                     activeTab === 'competition'
                       ? 'bg-brand-orange text-white shadow'
                       : 'text-slate-700 hover:text-turq-900'
                   }`}
                 >
                   🏆 مسابقة السبورة
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('devices')}
+                  className={`rounded-xl px-3 py-2 text-xs font-black transition sm:px-4 sm:text-sm ${
+                    activeTab === 'devices'
+                      ? 'bg-brand-blue text-white shadow'
+                      : 'text-slate-700 hover:text-turq-900'
+                  }`}
+                >
+                  📱 مسابقة الأجهزة
                 </button>
               </div>
             )}
@@ -162,6 +174,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
         ) : activeTab === 'competition' ? (
           <div className="mt-5">
             <SmartboardCompetition />
+          </div>
+        ) : activeTab === 'devices' ? (
+          <div className="mt-5">
+            <DevicesCompetition studentRecords={records} />
           </div>
         ) : (
           <div className="mt-5 space-y-5">
