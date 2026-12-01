@@ -25,12 +25,14 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
   const [error, setError] = useState('');
   const [timeLeftSec, setTimeLeftSec] = useState(0);
   const [submittedQIdx, setSubmittedQIdx] = useState<number | null>(null);
+  const [soundOn, setSoundOn] = useState(true);
 
   const channelRef = useRef<BroadcastChannel | null>(null);
   const mqttRef = useRef<SimpleMqttClient | null>(null);
   const activeCodeRef = useRef<string>('');
   const joinedRef = useRef<boolean>(false);
   const pendingJoinRef = useRef<{ code: string; name: string; timer: number } | null>(null);
+  const lastBeepSecRef = useRef<number>(-1);
 
   useEffect(() => {
     const ch = openDevicesChannel();
@@ -59,7 +61,7 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
         };
         ch?.postMessage(joinMsg);
         mqttRef.current?.publish(getRoomInTopic(pending.code), JSON.stringify(joinMsg));
-        playTone('success', true);
+        playTone('success', soundOn);
       }
     };
 
@@ -94,42 +96,55 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
       window.removeEventListener('storage', onStorage);
       clearInterval(poll);
     };
-  }, [playerId]);
+  }, [playerId, soundOn]);
 
+  // Student countdown timer with audio tick every second
   useEffect(() => {
     const q = session?.currentQuestion;
     if (!q || session?.phase !== 'question') {
       setTimeLeftSec(0);
+      lastBeepSecRef.current = -1;
       return;
     }
+
+    const myAlreadyAnswered = submittedQIdx === q.index;
     const tick = () => {
       const elapsed = Date.now() - q.startedAt;
       const rem = Math.max(0, Math.ceil((q.durationSec * 1000 - elapsed) / 1000));
       setTimeLeftSec(rem);
+
+      if (joinedRef.current && !myAlreadyAnswered) {
+        if (rem > 0 && rem !== lastBeepSecRef.current) {
+          lastBeepSecRef.current = rem;
+          playTone(rem <= 5 ? 'urgentTick' : 'tick', soundOn);
+        } else if (rem === 0 && lastBeepSecRef.current !== 0) {
+          lastBeepSecRef.current = 0;
+          playTone('error', soundOn);
+        }
+      }
     };
     tick();
     const id = setInterval(tick, 150);
     return () => clearInterval(id);
-  }, [session?.phase, session?.currentQuestion]);
+  }, [session?.phase, session?.currentQuestion, submittedQIdx, soundOn]);
 
   const handleJoin = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
-    const cleanCode = normalizeDigits(roomCode);
+    const cleanCode = normalizeDigits(roomCode).replace(/\s+/g, '');
 
     if (trimmedName.length < 2) {
       setError('فضلاً اكتب اسمك الكريم.');
       return;
     }
     if (!/^\d{4}$/.test(cleanCode)) {
-      setError('فضلاً أدخل رمز الغرفة المكون من ٤ أرقام.');
+      setError('فضلاً أدخل رمز الغرفة المكون من ٤ أرقام (بالعربية أو الإنجليزية).');
       return;
     }
 
     setError('');
     setConnecting(true);
     activeCodeRef.current = cleanCode;
-    setRoomCode(cleanCode);
 
     // 1. Check same-browser session immediately
     const latest = loadDeviceSession();
@@ -147,7 +162,6 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
       };
       channelRef.current?.postMessage(joinMsg);
 
-      // Also attach MQTT so subsequent answers/updates sync both ways
       mqttRef.current?.close();
       const mqtt = createSimpleMqttClient();
       mqttRef.current = mqtt;
@@ -163,7 +177,7 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
         }
       });
       mqtt.publish(getRoomInTopic(cleanCode), JSON.stringify(joinMsg));
-      playTone('success', true);
+      playTone('success', soundOn);
       return;
     }
 
@@ -178,9 +192,14 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
         setConnecting(false);
         setError('لم يتم العثور على غرفة بهذا الرمز حاليًا. تأكد أن المعلم فتح تبويب «📱 مسابقة الأجهزة».');
       }
-    }, 4500);
+    }, 7000);
 
     pendingJoinRef.current = { code: cleanCode, name: trimmedName, timer: timeoutId };
+
+    const reqPayload = JSON.stringify({
+      type: 'REQUEST_SYNC',
+      roomCode: cleanCode,
+    } satisfies DeviceChannelMessage);
 
     channelRef.current?.postMessage({
       type: 'REQUEST_SYNC',
@@ -191,6 +210,11 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
     const mqtt = createSimpleMqttClient();
     mqttRef.current = mqtt;
     mqtt.subscribe(getRoomStateTopic(cleanCode));
+    mqtt.onStatus((ok) => {
+      if (ok && pendingJoinRef.current) {
+        mqtt.publish(getRoomInTopic(cleanCode), reqPayload);
+      }
+    });
     mqtt.onMessage((_topic, payload) => {
       try {
         const msg = JSON.parse(payload) as DeviceChannelMessage;
@@ -212,17 +236,14 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
             };
             channelRef.current?.postMessage(joinMsg);
             mqtt.publish(getRoomInTopic(cleanCode), JSON.stringify(joinMsg));
-            playTone('success', true);
+            playTone('success', soundOn);
           }
         }
       } catch {
         // ignore
       }
     });
-    mqtt.publish(
-      getRoomInTopic(cleanCode),
-      JSON.stringify({ type: 'REQUEST_SYNC', roomCode: cleanCode } satisfies DeviceChannelMessage)
-    );
+    mqtt.publish(getRoomInTopic(cleanCode), reqPayload);
   };
 
   const handleAnswer = (idx: number) => {
@@ -240,7 +261,7 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
     };
     channelRef.current?.postMessage(msg);
     mqttRef.current?.publish(getRoomInTopic(session.roomCode), JSON.stringify(msg));
-    playTone('click', true);
+    playTone('click', soundOn);
   };
 
   const me = session?.players.find((p) => p.id === playerId);
@@ -254,13 +275,23 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
       <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl animate-pop">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <h2 className="text-xl font-black text-turq-900">📱 الانضمام لمسابقة الأجهزة</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl bg-slate-100 px-3 py-1.5 text-sm font-black text-slate-700 hover:bg-slate-200"
-          >
-            إغلاق ✕
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSoundOn((v) => !v)}
+              className="rounded-xl bg-slate-100 px-2.5 py-1.5 text-sm font-bold text-slate-700 hover:bg-slate-200"
+              title={soundOn ? 'كتم الصوت' : 'تفعيل الصوت'}
+            >
+              {soundOn ? '🔊' : '🔇'}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl bg-slate-100 px-3 py-1.5 text-sm font-black text-slate-700 hover:bg-slate-200"
+            >
+              إغلاق ✕
+            </button>
+          </div>
         </div>
 
         {!joined ? (
@@ -279,15 +310,15 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
 
             <label className="block">
               <span className="mb-1 block text-sm font-black text-slate-700">
-                رمز الغرفة (من شاشة المعلم)
+                رمز الغرفة (يقبل الأرقام العربية ١٢٣٤ أو الإنجليزية 1234)
               </span>
               <input
                 type="text"
-                inputMode="numeric"
+                inputMode="text"
                 required
                 value={roomCode}
-                onChange={(e) => setRoomCode(normalizeDigits(e.target.value))}
-                placeholder="أدخل ٤ أرقام"
+                onChange={(e) => setRoomCode(e.target.value)}
+                placeholder="مثال: 1234 أو ١٢٣٤"
                 className="w-full rounded-2xl border-2 border-slate-200 p-3 text-center text-xl font-black tracking-widest focus:border-turq-400 focus:outline-none"
               />
             </label>
@@ -307,7 +338,7 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
             <p className="animate-bounce text-4xl">⏳</p>
             <p className="mt-3 text-xl font-black text-turq-900">أهلاً يا {name}!</p>
             <p className="mt-1 font-bold text-slate-600">
-              تم انضمام جهازك للغرفة ({roomCode}) بنجاح. انتظر بدء المسابقة من المعلم...
+              تم انضمام جهازك للغرفة ({activeCodeRef.current || roomCode}) بنجاح. انتظر بدء المسابقة من المعلم...
             </p>
           </div>
         ) : session?.phase === 'podium' ? (
@@ -337,7 +368,13 @@ export const StudentDeviceClient: React.FC<StudentDeviceClientProps> = ({ onClos
               <span className="text-turq-800">
                 السؤال {session.currentQuestion.index + 1} / {session.currentQuestion.total}
               </span>
-              <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-900">
+              <span
+                className={`rounded-full px-3 py-1 ${
+                  timeLeftSec <= 5 && session.phase === 'question'
+                    ? 'bg-rose-100 text-rose-700 animate-pulse'
+                    : 'bg-amber-100 text-amber-900'
+                }`}
+              >
                 ⏱️ {timeLeftSec} ث
               </span>
               <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-900">

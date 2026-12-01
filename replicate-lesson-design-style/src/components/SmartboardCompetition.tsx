@@ -64,7 +64,7 @@ export const SmartboardCompetition: React.FC = () => {
     safeSetStorage(TEAMS_STORAGE_KEY, JSON.stringify(teams));
   }, [teams]);
 
-  // Countdown timer
+  // Countdown timer with tick sound
   useEffect(() => {
     if (timerSec === 0 || selectedOption !== null || showWinnerScreen) return;
     if (timeLeft <= 0) return;
@@ -74,7 +74,9 @@ export const SmartboardCompetition: React.FC = () => {
           playTone('error', soundOn);
           return 0;
         }
-        return prev - 1;
+        const nextVal = prev - 1;
+        playTone(nextVal <= 5 ? 'urgentTick' : 'tick', soundOn);
+        return nextVal;
       });
     }, 1000);
     return () => clearInterval(t);

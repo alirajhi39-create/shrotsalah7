@@ -3,6 +3,7 @@ import { LandingPage } from './components/LandingPage';
 import { ConfettiBurst, playTone } from './components/SoundConfetti';
 import { StudentDeviceClient } from './components/StudentDeviceClient';
 import { TeacherDashboard } from './components/TeacherDashboard';
+import { WhiteboardPen } from './components/WhiteboardPen';
 import {
   Station1Brainstorm,
   Station2Verse,
@@ -237,6 +238,7 @@ export function App() {
             onUpdateRecord={handleUpdateRecord}
           />
         )}
+        <WhiteboardPen />
       </>
     );
   }
@@ -394,6 +396,7 @@ export function App() {
           onUpdateRecord={handleUpdateRecord}
         />
       )}
+      <WhiteboardPen />
     </>
   );
 }

@@ -250,15 +250,25 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
     [durationSec, soundOn]
   );
 
-  // High-precision countdown timer during question phase
+  // High-precision countdown timer during question phase with per-second audio tick
+  const lastBeepSecRef = useRef<number>(-1);
   useEffect(() => {
-    if (phase !== 'question') return;
+    if (phase !== 'question') {
+      lastBeepSecRef.current = -1;
+      return;
+    }
     advanceLockRef.current = false;
+    lastBeepSecRef.current = durationSec;
 
     const interval = setInterval(() => {
       const elapsed = Date.now() - questionStartedAt;
       const rem = Math.max(0, durationSec * 1000 - elapsed);
       setTimeLeftMs(rem);
+      const sec = Math.ceil(rem / 1000);
+      if (sec > 0 && sec !== lastBeepSecRef.current) {
+        lastBeepSecRef.current = sec;
+        playTone(sec <= 5 ? 'urgentTick' : 'tick', soundOn);
+      }
       if (rem <= 0) {
         clearInterval(interval);
         triggerReveal(true);
@@ -266,7 +276,7 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
     }, 100);
 
     return () => clearInterval(interval);
-  }, [phase, questionStartedAt, durationSec, triggerReveal]);
+  }, [phase, questionStartedAt, durationSec, triggerReveal, soundOn]);
 
   // Auto-reveal immediately when ALL students have answered
   useEffect(() => {

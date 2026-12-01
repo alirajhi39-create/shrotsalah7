@@ -16,7 +16,9 @@ function getCtx() {
   return audioCtx;
 }
 
-export function playTone(type: 'success' | 'error' | 'click' | 'win', enabled = true) {
+export type SoundToneType = 'success' | 'error' | 'click' | 'win' | 'tick' | 'urgentTick';
+
+export function playTone(type: SoundToneType, enabled = true) {
   if (!enabled) return;
   try {
     const ctx = getCtx();
@@ -38,6 +40,10 @@ export function playTone(type: 'success' | 'error' | 'click' | 'win', enabled = 
 
     if (type === 'click') {
       playNote(520, now, 0.06, 'sine', 0.07);
+    } else if (type === 'tick') {
+      playNote(760, now, 0.045, 'sine', 0.06);
+    } else if (type === 'urgentTick') {
+      playNote(1020, now, 0.075, 'triangle', 0.11);
     } else if (type === 'success') {
       playNote(523.25, now, 0.12, 'triangle', 0.14);
       playNote(659.25, now + 0.09, 0.18, 'triangle', 0.14);
