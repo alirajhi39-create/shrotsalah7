@@ -56,6 +56,7 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
   const [confetti, setConfetti] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [mqttOnline, setMqttOnline] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<null | 'restart' | 'clear'>(null);
 
   const [newPlayerName, setNewPlayerName] = useState('');
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
@@ -352,6 +353,24 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
     setQuestionStartedAt(Date.now());
     setTimeLeftMs(durationSec * 1000);
     setPhase('question');
+    setPendingConfirm(null);
+    playTone('click', soundOn);
+  };
+
+  const restartCompetition = () => {
+    if (players.length === 0) return;
+    startCompetition();
+    playTone('win', soundOn);
+  };
+
+  const clearAllPlayers = () => {
+    setPlayers([]);
+    setPhase('lobby');
+    setQIdx(0);
+    setQuestions(buildMixedQuestions(questionCount));
+    setQuestionStartedAt(Date.now());
+    setTimeLeftMs(durationSec * 1000);
+    setPendingConfirm(null);
     playTone('click', soundOn);
   };
 
@@ -455,6 +474,24 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
               ⚙️ العودة للإعداد
             </button>
           )}
+          <button
+            type="button"
+            disabled={players.length === 0}
+            onClick={() => setPendingConfirm('restart')}
+            className="rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-black text-white shadow-sm hover:bg-emerald-600 disabled:opacity-40"
+            title="بدء جولة جديدة من السؤال الأول مع تصفير النقاط"
+          >
+            🔄 بدء المسابقة من جديد
+          </button>
+          <button
+            type="button"
+            disabled={players.length === 0}
+            onClick={() => setPendingConfirm('clear')}
+            className="rounded-xl bg-rose-500 px-3 py-1.5 text-xs font-black text-white shadow-sm hover:bg-rose-600 disabled:opacity-40"
+            title="حذف جميع أسماء الطلاب/الأجهزة من المسابقة"
+          >
+            🧹 مسح أسماء الطلاب
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -474,6 +511,37 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
           </button>
         </div>
       </div>
+
+      {/* Confirmation bar for restart / clear */}
+      {pendingConfirm && (
+        <div className="animate-pop flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-amber-400 bg-amber-50 p-3.5">
+          <p className="text-sm font-black text-amber-950">
+            {pendingConfirm === 'restart'
+              ? 'هل تريد بدء المسابقة من جديد؟ سيتم تصفير النقاط والبدء من السؤال الأول (مع الاحتفاظ بأسماء الطلاب).'
+              : 'هل تريد مسح جميع أسماء الطلاب/الأجهزة؟ سيتم إفراغ قائمة المشاركين ويمكنهم الانضمام من جديد بنفس رمز الغرفة.'}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={pendingConfirm === 'restart' ? restartCompetition : clearAllPlayers}
+              className={`rounded-xl px-5 py-2 text-sm font-black text-white shadow ${
+                pendingConfirm === 'restart'
+                  ? 'bg-emerald-600 hover:bg-emerald-700'
+                  : 'bg-rose-600 hover:bg-rose-700'
+              }`}
+            >
+              {pendingConfirm === 'restart' ? 'نعم، ابدأ من جديد' : 'نعم، امسح الأسماء'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingConfirm(null)}
+              className="rounded-xl bg-white px-4 py-2 text-sm font-bold text-slate-700 shadow-sm hover:bg-slate-100"
+            >
+              إلغاء
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* PHASE 1: LOBBY */}
       {phase === 'lobby' && (
@@ -633,7 +701,7 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
               </div>
             )}
 
-            <div className="mt-5 flex justify-center">
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
                 disabled={players.length === 0}
@@ -641,6 +709,22 @@ export const DevicesCompetition: React.FC<DevicesCompetitionProps> = ({ studentR
                 className="touch-target rounded-2xl bg-gradient-to-l from-turq-500 to-brand-blue px-10 py-4 text-xl font-black text-white shadow-xl transition hover:scale-105 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 🚀 ابدأ مسابقة الأجهزة الآن!
+              </button>
+              <button
+                type="button"
+                disabled={players.length === 0}
+                onClick={() => setPendingConfirm('restart')}
+                className="touch-target rounded-2xl border-2 border-emerald-300 bg-emerald-50 px-5 py-3 text-base font-black text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-40"
+              >
+                🔄 بدء من جديد (تصفير النقاط)
+              </button>
+              <button
+                type="button"
+                disabled={players.length === 0}
+                onClick={() => setPendingConfirm('clear')}
+                className="touch-target rounded-2xl border-2 border-rose-300 bg-rose-50 px-5 py-3 text-base font-black text-rose-700 transition hover:bg-rose-100 disabled:opacity-40"
+              >
+                🧹 مسح أسماء الطلاب
               </button>
             </div>
           </div>

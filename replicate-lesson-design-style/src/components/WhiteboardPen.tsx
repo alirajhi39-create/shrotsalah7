@@ -11,6 +11,7 @@ interface Stroke {
   size: number;
   isHighlighter: boolean;
   isEraser: boolean;
+  isLine?: boolean;
 }
 
 const PEN_COLORS = [
@@ -25,7 +26,8 @@ const PEN_COLORS = [
 export const WhiteboardPen: React.FC = () => {
   const [toolsVisible, setToolsVisible] = useState(false);
   const [drawActive, setDrawActive] = useState(false);
-  const [toolMode, setToolMode] = useState<'pen' | 'highlighter' | 'eraser'>('pen');
+  const [toolMode, setToolMode] = useState<'pen' | 'line' | 'highlighter' | 'eraser'>('pen');
+  const [snapStraightAxis, setSnapStraightAxis] = useState(false);
   const [color, setColor] = useState('#e11d48');
   const [size, setSize] = useState<number>(4);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
@@ -70,6 +72,12 @@ export const WhiteboardPen: React.FC = () => {
         ctx.arc(s.points[0].x * dpr, s.points[0].y * dpr, (ctx.lineWidth || 4) / 2, 0, Math.PI * 2);
         ctx.fillStyle = s.isEraser ? 'rgba(0,0,0,1)' : s.color;
         ctx.fill();
+      } else if (s.isLine) {
+        const start = s.points[0];
+        const end = s.points[s.points.length - 1];
+        ctx.moveTo(start.x * dpr, start.y * dpr);
+        ctx.lineTo(end.x * dpr, end.y * dpr);
+        ctx.stroke();
       } else {
         ctx.moveTo(s.points[0].x * dpr, s.points[0].y * dpr);
         for (let i = 1; i < s.points.length; i++) {
@@ -104,24 +112,56 @@ export const WhiteboardPen: React.FC = () => {
     redrawAll(strokes, currentStrokeRef.current);
   }, [strokes]);
 
+  const computeLineEnd = (start: StrokePoint, rawEnd: StrokePoint, forceSnap: boolean): StrokePoint => {
+    if (!forceSnap && !snapStraightAxis) return rawEnd;
+    const dx = rawEnd.x - start.x;
+    const dy = rawEnd.y - start.y;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+    if (absX > absY * 2) {
+      return { x: rawEnd.x, y: start.y }; // horizontal
+    }
+    if (absY > absX * 2) {
+      return { x: start.x, y: rawEnd.y }; // vertical
+    }
+    // 45 deg diagonal
+    const d = Math.max(absX, absY);
+    return {
+      x: start.x + Math.sign(dx || 1) * d,
+      y: start.y + Math.sign(dy || 1) * d,
+    };
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!drawActive) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     isDrawingRef.current = true;
+    const isStraight = toolMode === 'line' || e.shiftKey;
     currentStrokeRef.current = {
       points: [{ x: e.clientX, y: e.clientY }],
       color,
       size,
       isHighlighter: toolMode === 'highlighter',
       isEraser: toolMode === 'eraser',
+      isLine: isStraight && toolMode !== 'eraser',
     };
     redrawAll(strokes, currentStrokeRef.current);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!drawActive || !isDrawingRef.current || !currentStrokeRef.current) return;
-    currentStrokeRef.current.points.push({ x: e.clientX, y: e.clientY });
-    redrawAll(strokes, currentStrokeRef.current);
+    const stroke = currentStrokeRef.current;
+    const rawPt = { x: e.clientX, y: e.clientY };
+
+    if (stroke.isLine || (e.shiftKey && !stroke.isEraser)) {
+      stroke.isLine = true;
+      const start = stroke.points[0];
+      const end = computeLineEnd(start, rawPt, e.shiftKey);
+      stroke.points = [start, end];
+    } else {
+      stroke.points.push(rawPt);
+    }
+    redrawAll(strokes, stroke);
   };
 
   const finishStroke = () => {
@@ -189,7 +229,7 @@ export const WhiteboardPen: React.FC = () => {
             )}
           </div>
         ) : (
-          <div className="animate-pop flex max-w-[92vw] flex-wrap items-center gap-2 rounded-3xl border-2 border-turq-300 bg-white/95 p-2.5 shadow-2xl backdrop-blur">
+          <div className="animate-pop flex max-w-[94vw] flex-wrap items-center gap-2 rounded-3xl border-2 border-turq-300 bg-white/95 p-2.5 shadow-2xl backdrop-blur">
             {/* Pause/Resume drawing so teacher can click buttons underneath */}
             <button
               type="button"
@@ -217,9 +257,23 @@ export const WhiteboardPen: React.FC = () => {
                 className={`rounded-xl px-2.5 py-1.5 text-sm font-black ${
                   toolMode === 'pen' ? 'bg-turq-500 text-white' : 'bg-slate-100 text-slate-700'
                 }`}
-                title="قلم"
+                title="قلم حر"
               >
                 ✏️
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setToolMode('line');
+                  setDrawActive(true);
+                }}
+                className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-black sm:text-sm ${
+                  toolMode === 'line' ? 'bg-brand-blue text-white' : 'bg-slate-100 text-slate-700'
+                }`}
+                title="قلم خط مستقيم"
+              >
+                <span>📏</span>
+                <span>خط مستقيم</span>
               </button>
               <button
                 type="button"
@@ -250,6 +304,21 @@ export const WhiteboardPen: React.FC = () => {
                 🧽
               </button>
             </div>
+
+            {toolMode === 'line' && (
+              <button
+                type="button"
+                onClick={() => setSnapStraightAxis((v) => !v)}
+                className={`rounded-xl px-2.5 py-1.5 text-xs font-black transition ${
+                  snapStraightAxis
+                    ? 'bg-sky-600 text-white shadow-sm'
+                    : 'bg-sky-50 text-sky-900 hover:bg-sky-100'
+                }`}
+                title="تثبيت الخط أفقيًا أو عموديًا تمامًا"
+              >
+                📐 {snapStraightAxis ? 'محاذاة ٩٠° مُفعّلة' : 'محاذاة ٩٠°'}
+              </button>
+            )}
 
             <div className="h-6 w-px bg-slate-200" />
 
