@@ -7,7 +7,10 @@ import { TeacherDashboard } from './components/TeacherDashboard';
 import { WhiteboardPen } from './components/WhiteboardPen';
 import {
   CLASS_BC_NAME,
+  CLASS_REQUEST_TOPIC,
   ClassProgressMessage,
+  ClassRequestMessage,
+  ClassSyncMessage,
   mergeStudentRecords,
   studentRecordTopic,
   studentTopicWildcard,
@@ -76,6 +79,15 @@ export function App() {
   };
   const incomingRecordRef = useRef(applyIncomingRecord);
   incomingRecordRef.current = applyIncomingRecord;
+  const activeRef = useRef<StudentRecord | null>(activeStudent);
+  activeRef.current = activeStudent;
+
+  // Ask every connected student device to re-send its saved progress
+  const requestClassSync = () => {
+    const msg: ClassRequestMessage = { type: 'REQUEST_CLASS' };
+    bcRef.current?.postMessage(msg);
+    mqttRef.current?.publish(CLASS_REQUEST_TOPIC, JSON.stringify(msg));
+  };
 
   // Live classroom progress sync (same browser tabs + cross-device over MQTT)
   useEffect(() => {
@@ -86,10 +98,17 @@ export function App() {
         bcRef.current = null;
       }
     }
-    const onBcMessage = (ev: MessageEvent<ClassProgressMessage>) => {
+    const onBcMessage = (ev: MessageEvent<ClassSyncMessage>) => {
       const data = ev.data;
       if (data?.type === 'STUDENT_PROGRESS' && data.record) {
         incomingRecordRef.current(data.record);
+      } else if (data?.type === 'REQUEST_CLASS') {
+        const current = activeRef.current;
+        if (current) {
+          const msg: ClassProgressMessage = { type: 'STUDENT_PROGRESS', record: current };
+          bcRef.current?.postMessage(msg);
+          mqttRef.current?.publish(studentRecordTopic(current.id), JSON.stringify(msg), true);
+        }
       }
     };
     bcRef.current?.addEventListener('message', onBcMessage);
@@ -98,11 +117,18 @@ export function App() {
     mqttRef.current = mqtt;
     mqtt.onStatus((ok) => setSyncOnline(ok));
     mqtt.subscribe(studentTopicWildcard);
+    mqtt.subscribe(CLASS_REQUEST_TOPIC);
     mqtt.onMessage((_topic, payload) => {
       try {
-        const msg = JSON.parse(payload) as ClassProgressMessage;
+        const msg = JSON.parse(payload) as ClassSyncMessage;
         if (msg?.type === 'STUDENT_PROGRESS' && msg.record) {
           incomingRecordRef.current(msg.record);
+        } else if (msg?.type === 'REQUEST_CLASS') {
+          const current = activeRef.current;
+          if (current) {
+            const reply: ClassProgressMessage = { type: 'STUDENT_PROGRESS', record: current };
+            mqttRef.current?.publish(studentRecordTopic(current.id), JSON.stringify(reply), true);
+          }
         }
       } catch {
         // ignore malformed payloads
@@ -342,6 +368,7 @@ export function App() {
             onClearRecords={handleClearRecords}
             onUpdateRecord={handleUpdateRecord}
             onImportRecord={handleImportRecord}
+            onRequestSync={requestClassSync}
             syncOnline={syncOnline}
             penEnabled={penEnabled}
             onTogglePen={togglePen}
@@ -504,6 +531,7 @@ export function App() {
           onClearRecords={handleClearRecords}
           onUpdateRecord={handleUpdateRecord}
           onImportRecord={handleImportRecord}
+          onRequestSync={requestClassSync}
           syncOnline={syncOnline}
           penEnabled={penEnabled}
           onTogglePen={togglePen}

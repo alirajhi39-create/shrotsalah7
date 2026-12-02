@@ -3,12 +3,19 @@ import { ClassSection, StudentRecord } from '../types';
 export const CLASS_ROOT = 'shrotsalsh2/v1/class/all';
 export const studentRecordTopic = (id: string) => `${CLASS_ROOT}/student/${id}`;
 export const studentTopicWildcard = `${CLASS_ROOT}/student/+`;
+export const CLASS_REQUEST_TOPIC = `${CLASS_ROOT}/request`;
 export const CLASS_BC_NAME = 'shrotsalsh2_class_progress_v1';
 
 export interface ClassProgressMessage {
   type: 'STUDENT_PROGRESS';
   record: StudentRecord;
 }
+
+export interface ClassRequestMessage {
+  type: 'REQUEST_CLASS';
+}
+
+export type ClassSyncMessage = ClassProgressMessage | ClassRequestMessage;
 
 export function encodeProgressCode(record: StudentRecord): string {
   try {

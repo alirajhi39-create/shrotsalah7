@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ClassSection, StudentRecord } from '../types';
-import { decodeProgressCode, encodeProgressCode } from '../utils/classSync';
+import { decodeProgressCode, encodeProgressCode, normalizeName } from '../utils/classSync';
 import { DevicesCompetition } from './DevicesCompetition';
 import { SmartboardCompetition } from './SmartboardCompetition';
 
@@ -10,6 +10,7 @@ interface TeacherDashboardProps {
   onClearRecords: () => void;
   onUpdateRecord: (id: string, name: string, section: ClassSection) => void;
   onImportRecord: (record: StudentRecord) => void;
+  onRequestSync: () => void;
   syncOnline: boolean;
   penEnabled: boolean;
   onTogglePen: () => void;
@@ -21,6 +22,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   onClearRecords,
   onUpdateRecord,
   onImportRecord,
+  onRequestSync,
   syncOnline,
   penEnabled,
   onTogglePen,
@@ -33,6 +35,58 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   const [importCode, setImportCode] = useState('');
   const [importMessage, setImportMessage] = useState('');
   const [showImport, setShowImport] = useState(false);
+  const [importMode, setImportMode] = useState<'name' | 'code'>('name');
+  const [importName, setImportName] = useState('');
+  const [importSection, setImportSection] = useState<ClassSection>('الثالث (أ)');
+  const [searchedName, setSearchedName] = useState('');
+  const [showCreateOption, setShowCreateOption] = useState(false);
+
+  const nameMatches = searchedName
+    ? records
+        .filter((r) => normalizeName(r.name).includes(normalizeName(searchedName)))
+        .sort((a, b) => b.totalStars - a.totalStars)
+    : [];
+
+  const handleSearchByName = (e: React.FormEvent) => {
+    e.preventDefault();
+    const term = importName.trim();
+    if (term.length < 2) {
+      setImportMessage('اكتب اسم الطالب (حرفان على الأقل) للبحث.');
+      return;
+    }
+    setSearchedName(term);
+    setShowCreateOption(true);
+    setImportMessage('');
+    onRequestSync();
+  };
+
+  const importFoundRecord = (rec: StudentRecord) => {
+    onImportRecord(rec);
+    setImportMessage(
+      `تمت إضافة الطالب "${rec.name}" إلى السجل (${rec.completedStations.length} / ١٢ محطة • ${rec.totalStars} نجمة).`
+    );
+  };
+
+  const createRecordByName = () => {
+    const name = importName.trim();
+    if (name.length < 2) return;
+    const now = new Date().toISOString();
+    const rec: StudentRecord = {
+      id: `manual-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      name,
+      section: importSection,
+      currentStation: 1,
+      completedStations: [],
+      stationScores: {},
+      totalStars: 0,
+      startedAt: now,
+      updatedAt: now,
+    };
+    onImportRecord(rec);
+    setImportMessage(
+      `تم إنشاء سجل جديد للطالب "${name}" (لم يُكمل أي محطة بعد — سيُحدَّث تلقائيًا عند دراسته).`
+    );
+  };
 
   const handleCopyCode = async (rec: StudentRecord) => {
     const code = encodeProgressCode(rec);
@@ -340,30 +394,150 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
               </div>
 
               {showImport && (
-                <form onSubmit={handleImport} className="mt-3 space-y-2">
-                  <textarea
-                    value={importCode}
-                    onChange={(e) => setImportCode(e.target.value)}
-                    rows={3}
-                    placeholder="الصق رمز تقدم الطالب الذي نسخته من جهازه..."
-                    className="w-full rounded-xl border-2 border-slate-200 bg-white p-2.5 text-xs font-bold focus:border-turq-400 focus:outline-none"
-                  />
-                  <div className="flex flex-wrap gap-2">
+                <div className="mt-3 space-y-2">
+                  <div className="flex gap-1 rounded-xl bg-white p-1">
                     <button
-                      type="submit"
-                      className="rounded-xl bg-turq-500 px-4 py-2 text-xs font-black text-white hover:bg-turq-600"
+                      type="button"
+                      onClick={() => setImportMode('name')}
+                      className={`flex-1 rounded-lg px-3 py-1.5 text-xs font-black transition ${
+                        importMode === 'name'
+                          ? 'bg-turq-500 text-white shadow-sm'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
                     >
-                      إضافة السجل
+                      🔤 الاستيراد بالاسم
                     </button>
                     <button
                       type="button"
-                      onClick={() => setShowImport(false)}
-                      className="rounded-xl bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                      onClick={() => setImportMode('code')}
+                      className={`flex-1 rounded-lg px-3 py-1.5 text-xs font-black transition ${
+                        importMode === 'code'
+                          ? 'bg-turq-500 text-white shadow-sm'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
                     >
-                      إخفاء
+                      🔑 برمز التقدم
                     </button>
                   </div>
-                </form>
+
+                  {importMode === 'name' ? (
+                    <div className="space-y-2">
+                      <form onSubmit={handleSearchByName} className="flex flex-wrap gap-2">
+                        <input
+                          type="text"
+                          value={importName}
+                          onChange={(e) => {
+                            setImportName(e.target.value);
+                            if (importMessage) setImportMessage('');
+                          }}
+                          placeholder="اكتب اسم الطالب الذي بدأ الدرس أو أكمله..."
+                          className="min-w-[200px] flex-1 rounded-xl border-2 border-slate-200 bg-white px-3 py-2 text-sm font-bold focus:border-turq-400 focus:outline-none"
+                        />
+                        <select
+                          value={importSection}
+                          onChange={(e) => setImportSection(e.target.value as ClassSection)}
+                          className="rounded-xl border-2 border-slate-200 bg-white px-2 py-2 text-xs font-bold"
+                          title="الفصل (عند إنشاء سجل جديد)"
+                        >
+                          <option value="الثالث (أ)">الثالث (أ)</option>
+                          <option value="الثالث (ب)">الثالث (ب)</option>
+                        </select>
+                        <button
+                          type="submit"
+                          className="rounded-xl bg-turq-500 px-4 py-2 text-xs font-black text-white hover:bg-turq-600"
+                        >
+                          🔎 بحث
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onRequestSync();
+                            setImportMessage('تم طلب تحديث السجلات من أجهزة الطلاب المتصلة...');
+                          }}
+                          className="rounded-xl bg-sky-100 px-3 py-2 text-xs font-black text-sky-900 hover:bg-sky-200"
+                          title="مزامنة فورية لسجلات الطلاب من أجهزتهم"
+                        >
+                          🔄 تحديث السجلات
+                        </button>
+                      </form>
+
+                      {searchedName && (
+                        <div className="space-y-1.5">
+                          {nameMatches.length > 0 ? (
+                            nameMatches.map((r) => (
+                              <div
+                                key={r.id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-white px-3 py-2"
+                              >
+                                <div className="min-w-0">
+                                  <p className="truncate text-sm font-black text-turq-900">{r.name}</p>
+                                  <p className="text-[11px] font-bold text-slate-500">
+                                    {r.section} • {r.completedStations.length} / ١٢ محطة • {r.totalStars} ⭐
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-black text-emerald-700">
+                                    {r.completedStations.length === 12
+                                      ? 'أكمل الدرس'
+                                      : r.completedStations.length > 0
+                                        ? 'بدأ الدرس'
+                                        : 'لم يبدأ'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => importFoundRecord(r)}
+                                    className="rounded-lg bg-emerald-500 px-2.5 py-1 text-xs font-black text-white hover:bg-emerald-600"
+                                  >
+                                    إضافة للسجل
+                                  </button>
+                                </div>
+                              </div>
+                            ))
+                          ) : (
+                            <p className="rounded-xl bg-white px-3 py-2 text-[11px] font-bold text-slate-600">
+                              لا يوجد سجل محفوظ بعد بهذا الاسم. اضغط «تحديث السجلات» بعد أن يفتح الطالب
+                              الموقع على جهازه، أو أنشئ سجلًا جديدًا من الزر أدناه.
+                            </p>
+                          )}
+
+                          {showCreateOption && nameMatches.length === 0 && (
+                            <button
+                              type="button"
+                              onClick={createRecordByName}
+                              className="rounded-xl bg-amber-100 px-3 py-2 text-xs font-black text-amber-900 hover:bg-amber-200"
+                            >
+                              ➕ إنشاء سجل جديد بالاسم «{searchedName}» والبدء من المحطة ١
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <form onSubmit={handleImport} className="space-y-2">
+                      <textarea
+                        value={importCode}
+                        onChange={(e) => setImportCode(e.target.value)}
+                        rows={3}
+                        placeholder="الصق رمز تقدم الطالب الذي نسخته من جهازه..."
+                        className="w-full rounded-xl border-2 border-slate-200 bg-white p-2.5 text-xs font-bold focus:border-turq-400 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-xl bg-turq-500 px-4 py-2 text-xs font-black text-white hover:bg-turq-600"
+                      >
+                        إضافة السجل
+                      </button>
+                    </form>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setShowImport(false)}
+                    className="rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                  >
+                    إخفاء لوحة الاستيراد
+                  </button>
+                </div>
               )}
 
               {importMessage && (
