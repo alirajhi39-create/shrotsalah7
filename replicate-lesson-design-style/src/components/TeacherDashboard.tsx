@@ -8,6 +8,8 @@ interface TeacherDashboardProps {
   onClose: () => void;
   onClearRecords: () => void;
   onUpdateRecord: (id: string, name: string, section: ClassSection) => void;
+  penEnabled: boolean;
+  onTogglePen: () => void;
 }
 
 export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
@@ -15,6 +17,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   onClose,
   onClearRecords,
   onUpdateRecord,
+  penEnabled,
+  onTogglePen,
 }) => {
   const [pin, setPin] = useState('');
   const [unlocked, setUnlocked] = useState(false);
@@ -123,6 +127,41 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
               </div>
             )}
 
+            {unlocked && (
+              <button
+                type="button"
+                onClick={onTogglePen}
+                aria-pressed={penEnabled}
+                title={
+                  penEnabled
+                    ? 'إيقاف وإخفاء شريط أدوات القلم عن العرض'
+                    : 'إظهار شريط أدوات القلم في العرض'
+                }
+                className={`flex items-center gap-2 rounded-xl border-2 px-3 py-2 text-xs font-black transition sm:text-sm ${
+                  penEnabled
+                    ? 'border-turq-300 bg-turq-50 text-turq-900 hover:bg-turq-100'
+                    : 'border-slate-200 bg-slate-100 text-slate-500 hover:bg-slate-200'
+                }`}
+              >
+                <span>✏️</span>
+                <span className="hidden sm:inline">أدوات القلم</span>
+                <span
+                  className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
+                    penEnabled ? 'bg-emerald-500' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`absolute h-4 w-4 rounded-full bg-white shadow transition-all ${
+                      penEnabled ? 'left-0.5' : 'left-4'
+                    }`}
+                  />
+                </span>
+                <span className={penEnabled ? 'text-emerald-700' : 'text-slate-500'}>
+                  {penEnabled ? 'مفعّلة' : 'مخفية'}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onClose}
@@ -147,6 +186,19 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             <span>تاريخ التقرير: {todayStr}</span>
           </div>
         </div>
+
+        {unlocked && !penEnabled && (
+          <div className="no-print mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600">
+            <span>🙈 شريط أدوات القلم مخفي حاليًا عن شاشة العرض.</span>
+            <button
+              type="button"
+              onClick={onTogglePen}
+              className="rounded-lg bg-turq-500 px-3 py-1 text-xs font-black text-white hover:bg-turq-600"
+            >
+              إظهار الأدوات
+            </button>
+          </div>
+        )}
 
         {!unlocked ? (
           <form onSubmit={handleUnlock} className="no-print mx-auto my-8 max-w-sm space-y-4 text-center">

@@ -54,6 +54,17 @@ export function App() {
   const [smartboardMode, setSmartboardMode] = useState<boolean>(() => {
     return safeGetStorage('shrotsalsh2_smartboard_mode') === '1';
   });
+  const [penEnabled, setPenEnabled] = useState<boolean>(() => {
+    return safeGetStorage('shrotsalsh2_pen_enabled') !== '0';
+  });
+
+  useEffect(() => {
+    safeSetStorage('shrotsalsh2_pen_enabled', penEnabled ? '1' : '0');
+  }, [penEnabled]);
+
+  const togglePen = () => {
+    setPenEnabled((v) => !v);
+  };
 
   useEffect(() => {
     document.documentElement.classList.toggle('smartboard-mode', smartboardMode);
@@ -236,9 +247,11 @@ export function App() {
             onClose={() => setShowTeacher(false)}
             onClearRecords={handleClearRecords}
             onUpdateRecord={handleUpdateRecord}
+            penEnabled={penEnabled}
+            onTogglePen={togglePen}
           />
         )}
-        <WhiteboardPen />
+        {penEnabled && <WhiteboardPen />}
       </>
     );
   }
@@ -394,9 +407,11 @@ export function App() {
           onClose={() => setShowTeacher(false)}
           onClearRecords={handleClearRecords}
           onUpdateRecord={handleUpdateRecord}
+          penEnabled={penEnabled}
+          onTogglePen={togglePen}
         />
       )}
-      <WhiteboardPen />
+      {penEnabled && <WhiteboardPen />}
     </>
   );
 }
