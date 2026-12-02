@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ClassSection, StudentRecord } from '../types';
+import { decodeProgressCode, encodeProgressCode } from '../utils/classSync';
 import { DevicesCompetition } from './DevicesCompetition';
 import { SmartboardCompetition } from './SmartboardCompetition';
 
@@ -8,6 +9,8 @@ interface TeacherDashboardProps {
   onClose: () => void;
   onClearRecords: () => void;
   onUpdateRecord: (id: string, name: string, section: ClassSection) => void;
+  onImportRecord: (record: StudentRecord) => void;
+  syncOnline: boolean;
   penEnabled: boolean;
   onTogglePen: () => void;
 }
@@ -17,6 +20,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   onClose,
   onClearRecords,
   onUpdateRecord,
+  onImportRecord,
+  syncOnline,
   penEnabled,
   onTogglePen,
 }) => {
@@ -25,6 +30,31 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   const [pinError, setPinError] = useState('');
   const [activeTab, setActiveTab] = useState<'records' | 'competition' | 'devices'>('records');
   const [filter, setFilter] = useState<'all' | ClassSection>('all');
+  const [importCode, setImportCode] = useState('');
+  const [importMessage, setImportMessage] = useState('');
+  const [showImport, setShowImport] = useState(false);
+
+  const handleCopyCode = async (rec: StudentRecord) => {
+    const code = encodeProgressCode(rec);
+    try {
+      await navigator.clipboard.writeText(code);
+      setImportMessage(`تم نسخ رمز تقدم الطالب: ${rec.name}`);
+    } catch {
+      window.prompt('انسخ رمز تقدم الطالب:', code);
+    }
+  };
+
+  const handleImport = (e: React.FormEvent) => {
+    e.preventDefault();
+    const rec = decodeProgressCode(importCode);
+    if (!rec) {
+      setImportMessage('الرمز غير صالح. تأكد من نسخه كاملًا.');
+      return;
+    }
+    onImportRecord(rec);
+    setImportCode('');
+    setImportMessage(`تمت إضافة/تحديث سجل الطالب: ${rec.name}`);
+  };
 
   // Student inline edit state
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -274,6 +304,13 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                 >
                   🖨️ طباعة / حفظ PDF
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setShowImport((v) => !v)}
+                  className="rounded-xl bg-amber-100 px-3 py-2 text-xs font-black text-amber-900 hover:bg-amber-200"
+                >
+                  📥 استيراد رمز تقدم
+                </button>
                 {records.length > 0 && (
                   <button
                     type="button"
@@ -286,9 +323,60 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
               </div>
             </div>
 
+            {/* Live sync + import panel */}
+            <div className="no-print rounded-2xl border-2 border-turq-200 bg-turq-50/60 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold text-turq-900">
+                  🔄 سجل الطلاب يُجمع تلقائيًا من هذا الجهاز ومن أجهزة الطلاب المتصلة بالإنترنت
+                  (عند بدء الدرس أو إكمال أي محطة).
+                </p>
+                <span
+                  className={`rounded-full px-3 py-1 text-[11px] font-black ${
+                    syncOnline ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {syncOnline ? '🟢 المزامنة المباشرة متصلة' : '🟡 جاري الاتصال بالمزامنة...'}
+                </span>
+              </div>
+
+              {showImport && (
+                <form onSubmit={handleImport} className="mt-3 space-y-2">
+                  <textarea
+                    value={importCode}
+                    onChange={(e) => setImportCode(e.target.value)}
+                    rows={3}
+                    placeholder="الصق رمز تقدم الطالب الذي نسخته من جهازه..."
+                    className="w-full rounded-xl border-2 border-slate-200 bg-white p-2.5 text-xs font-bold focus:border-turq-400 focus:outline-none"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-turq-500 px-4 py-2 text-xs font-black text-white hover:bg-turq-600"
+                    >
+                      إضافة السجل
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowImport(false)}
+                      className="rounded-xl bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                    >
+                      إخفاء
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {importMessage && (
+                <p className="mt-2 rounded-xl bg-white px-3 py-1.5 text-[11px] font-black text-turq-900">
+                  {importMessage}
+                </p>
+              )}
+            </div>
+
             {filtered.length === 0 ? (
               <div className="rounded-2xl border-2 border-dashed border-slate-200 p-8 text-center font-bold text-slate-500">
-                لا يوجد طلاب مسجلون في هذا الفصل بعد. سيظهر الطلاب تلقائيًا بمجرد بدء الدرس!
+                لا يوجد طلاب مسجلون في هذا الفصل بعد. سيظهر الطلاب تلقائيًا بمجرد بدء الدرس أو
+                إكمال أي محطة على أجهزتهم المتصلة!
               </div>
             ) : (
               <div className="overflow-x-auto rounded-2xl border border-slate-200 print:overflow-visible">
@@ -368,13 +456,23 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                 </button>
                               </div>
                             ) : (
-                              <button
-                                type="button"
-                                onClick={() => startEditStudent(rec)}
-                                className="rounded-lg bg-turq-50 px-2.5 py-1 text-xs font-black text-turq-800 hover:bg-turq-100"
-                              >
-                                ✏️ تعديل
-                              </button>
+                              <div className="flex flex-wrap gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => startEditStudent(rec)}
+                                  className="rounded-lg bg-turq-50 px-2.5 py-1 text-xs font-black text-turq-800 hover:bg-turq-100"
+                                >
+                                  ✏️ تعديل
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyCode(rec)}
+                                  className="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-black text-amber-800 hover:bg-amber-100"
+                                  title="نسخ رمز تقدم الطالب لاستعادته على جهاز آخر"
+                                >
+                                  🔑 رمز
+                                </button>
+                              </div>
                             )}
                           </td>
                         </tr>

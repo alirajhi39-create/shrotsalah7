@@ -10,6 +10,7 @@ interface LandingPageProps {
   onResume: () => void;
   onOpenTeacher: () => void;
   onOpenDeviceJoin: () => void;
+  onOpenRestore: () => void;
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({
@@ -20,6 +21,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onResume,
   onOpenTeacher,
   onOpenDeviceJoin,
+  onOpenRestore,
 }) => {
   const [name, setName] = useState(existingStudent?.name || '');
   const [section, setSection] = useState<ClassSection>(existingStudent?.section || 'الثالث (أ)');
@@ -190,6 +192,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   بدء الدرس 🚀
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={onOpenRestore}
+                className="w-full rounded-2xl border-2 border-dashed border-brand-orange/50 bg-orange-50/60 px-4 py-2.5 text-center text-sm font-black text-orange-800 transition hover:bg-orange-100"
+              >
+                🔎 درست سابقًا؟ استعد تقدمك بدل إعادة الدرس
+              </button>
             </form>
           </div>
 

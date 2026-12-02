@@ -1,9 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LandingPage } from './components/LandingPage';
+import { RestoreProgress } from './components/RestoreProgress';
 import { ConfettiBurst, playTone } from './components/SoundConfetti';
 import { StudentDeviceClient } from './components/StudentDeviceClient';
 import { TeacherDashboard } from './components/TeacherDashboard';
 import { WhiteboardPen } from './components/WhiteboardPen';
+import {
+  CLASS_BC_NAME,
+  ClassProgressMessage,
+  mergeStudentRecords,
+  studentRecordTopic,
+  studentTopicWildcard,
+} from './utils/classSync';
+import { createSimpleMqttClient, SimpleMqttClient } from './utils/mqttLight';
 import {
   Station1Brainstorm,
   Station2Verse,
@@ -49,8 +58,65 @@ export function App() {
   const [inLesson, setInLesson] = useState(false);
   const [showTeacher, setShowTeacher] = useState(false);
   const [showDeviceJoin, setShowDeviceJoin] = useState(false);
+  const [showRestore, setShowRestore] = useState(false);
+  const [syncOnline, setSyncOnline] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [confetti, setConfetti] = useState(false);
+
+  const mqttRef = useRef<SimpleMqttClient | null>(null);
+  const bcRef = useRef<BroadcastChannel | null>(null);
+
+  const applyIncomingRecord = (record: StudentRecord) => {
+    if (!record || !record.id || !record.name) return;
+    setTeacherRecords((prev) => {
+      const next = mergeStudentRecords(prev, record);
+      safeSetStorage(RECORDS_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
+  const incomingRecordRef = useRef(applyIncomingRecord);
+  incomingRecordRef.current = applyIncomingRecord;
+
+  // Live classroom progress sync (same browser tabs + cross-device over MQTT)
+  useEffect(() => {
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        bcRef.current = new BroadcastChannel(CLASS_BC_NAME);
+      } catch {
+        bcRef.current = null;
+      }
+    }
+    const onBcMessage = (ev: MessageEvent<ClassProgressMessage>) => {
+      const data = ev.data;
+      if (data?.type === 'STUDENT_PROGRESS' && data.record) {
+        incomingRecordRef.current(data.record);
+      }
+    };
+    bcRef.current?.addEventListener('message', onBcMessage);
+
+    const mqtt = createSimpleMqttClient();
+    mqttRef.current = mqtt;
+    mqtt.onStatus((ok) => setSyncOnline(ok));
+    mqtt.subscribe(studentTopicWildcard);
+    mqtt.onMessage((_topic, payload) => {
+      try {
+        const msg = JSON.parse(payload) as ClassProgressMessage;
+        if (msg?.type === 'STUDENT_PROGRESS' && msg.record) {
+          incomingRecordRef.current(msg.record);
+        }
+      } catch {
+        // ignore malformed payloads
+      }
+    });
+
+    return () => {
+      bcRef.current?.removeEventListener('message', onBcMessage);
+      bcRef.current?.close();
+      bcRef.current = null;
+      mqtt.close();
+      mqttRef.current = null;
+    };
+  }, []);
   const [smartboardMode, setSmartboardMode] = useState<boolean>(() => {
     return safeGetStorage('shrotsalsh2_smartboard_mode') === '1';
   });
@@ -84,14 +150,21 @@ export function App() {
     if (activeStudent) {
       safeSetStorage(ACTIVE_KEY, JSON.stringify(activeStudent));
       setTeacherRecords((prev) => {
-        const idx = prev.findIndex((r) => r.id === activeStudent.id);
-        const next =
-          idx >= 0
-            ? prev.map((r, i) => (i === idx ? activeStudent : r))
-            : [activeStudent, ...prev];
+        const next = mergeStudentRecords(prev, activeStudent);
         safeSetStorage(RECORDS_KEY, JSON.stringify(next));
         return next;
       });
+
+      // Broadcast progress to the teacher dashboard (local tabs + other devices)
+      if (activeStudent.completedStations.length > 0) {
+        const message: ClassProgressMessage = { type: 'STUDENT_PROGRESS', record: activeStudent };
+        bcRef.current?.postMessage(message);
+        mqttRef.current?.publish(
+          studentRecordTopic(activeStudent.id),
+          JSON.stringify(message),
+          true
+        );
+      }
     }
   }, [activeStudent]);
 
@@ -110,6 +183,19 @@ export function App() {
     };
     setActiveStudent(newStudent);
     setInLesson(true);
+    playSfx('success');
+  };
+
+  const handleImportRecord = (record: StudentRecord) => {
+    applyIncomingRecord(record);
+    playSfx('success');
+  };
+
+  const handleRestoreStudent = (record: StudentRecord) => {
+    const restored: StudentRecord = { ...record, updatedAt: new Date().toISOString() };
+    setActiveStudent(restored);
+    setInLesson(true);
+    setShowRestore(false);
     playSfx('success');
   };
 
@@ -238,15 +324,25 @@ export function App() {
             onResume={handleResume}
             onOpenTeacher={() => setShowTeacher(true)}
             onOpenDeviceJoin={() => setShowDeviceJoin(true)}
+            onOpenRestore={() => setShowRestore(true)}
           />
         </div>
         {showDeviceJoin && <StudentDeviceClient onClose={() => setShowDeviceJoin(false)} />}
+        {showRestore && (
+          <RestoreProgress
+            records={teacherRecords}
+            onRestore={handleRestoreStudent}
+            onClose={() => setShowRestore(false)}
+          />
+        )}
         {showTeacher && (
           <TeacherDashboard
             records={teacherRecords}
             onClose={() => setShowTeacher(false)}
             onClearRecords={handleClearRecords}
             onUpdateRecord={handleUpdateRecord}
+            onImportRecord={handleImportRecord}
+            syncOnline={syncOnline}
             penEnabled={penEnabled}
             onTogglePen={togglePen}
           />
@@ -407,6 +503,8 @@ export function App() {
           onClose={() => setShowTeacher(false)}
           onClearRecords={handleClearRecords}
           onUpdateRecord={handleUpdateRecord}
+          onImportRecord={handleImportRecord}
+          syncOnline={syncOnline}
           penEnabled={penEnabled}
           onTogglePen={togglePen}
         />
